@@ -586,9 +586,7 @@ public abstract class ChartDiagramElement<TChartIndicatorElementWrapper> : Diagr
 		{
 			var indicator = _unitIndicators.SafeAdd(socket);
 
-			var indInputValue = value.Value == null
-				? new DecimalIndicatorValue(indicator, value.Time)
-				: new DecimalIndicatorValue(indicator, d, value.Time);
+			var indInputValue = new DecimalIndicatorValue(indicator, d, value.Time) { IsFinal = true };
 
 			socket.TrySetPainter(null);
 			addChartValue(value.Time, indicator.Process(indInputValue));

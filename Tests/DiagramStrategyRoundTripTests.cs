@@ -5,6 +5,7 @@ using System.Runtime.Loader;
 
 using StockSharp.Algo.Candles.Patterns;
 using StockSharp.Algo.Derivatives;
+using StockSharp.Charting;
 using StockSharp.Diagram;
 using StockSharp.Diagram.Elements;
 using StockSharp.Localization;
@@ -3121,6 +3122,36 @@ public class DiagramStrategyRoundTripTests : BaseTestClass
 		panel.IndicatorElements.Count.AssertEqual(1, "wiring indicator values into a panel must put an indicator series on it");
 		((IChartIndicatorElementWrapper)panel.IndicatorElements.First()).Element.AssertNotNull("the series has a chart element behind it");
 		panel.InputSockets.Count.AssertEqual(2, "the panel must offer a free input again once one has been taken");
+	}
+
+	[TestMethod]
+	[Timeout(20000, CooperativeCancellation = true)]
+	public async Task A_chart_panel_draws_numeric_samples_without_indicator_warmup()
+	{
+		var graph = new Graph();
+		var source = new SourceDiagramElement(DiagramSocketType.Unit);
+		var panel = new DummyChartDiagramElement();
+		graph.Link(graph.Add(source), SocketId(StaticSocketIds.Output), graph.Add(panel), panel.InputSockets.Single().Id);
+
+		var drawn = new List<IIndicatorValue>();
+		var group = new Mock<IChartDrawData.IChartDrawDataItem>();
+		group.Setup(item => item.Add(It.IsAny<IChartIndicatorElement>(), It.IsAny<IIndicatorValue>()))
+			.Callback<IChartIndicatorElement, IIndicatorValue>((_, value) => drawn.Add(value)).Returns(group.Object);
+		var data = new Mock<IChartDrawData>();
+		data.Setup(item => item.Group(It.IsAny<DateTime>())).Returns(group.Object);
+		var chart = new Mock<IChart>();
+		chart.Setup(item => item.CreateData()).Returns(data.Object);
+		graph.Strategy.SetChart(chart.Object);
+
+		await graph.Composition.PrepareAsync(CancellationToken);
+		graph.Composition.Start(_time);
+		source.Emit(_time, .042m);
+		panel.Flush(_time);
+		source.Emit(_time.AddMinutes(5), new Unit(.043m));
+		panel.Flush(_time.AddMinutes(5));
+
+		drawn.Select(value => value.GetValue<decimal>()).SequenceEqual([.042m, .043m]).AssertTrue();
+		drawn.All(value => value.IsFormed).AssertTrue("scalar chart inputs have no indicator warmup period");
 	}
 
 	#endregion
