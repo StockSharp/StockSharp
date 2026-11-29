@@ -122,7 +122,7 @@ public class CompilationTests : BaseTestClass
 
 		IsNotNull(provider, $"{nameof(CompilationExtensions)}.{nameof(CompilationExtensions.Init)} registered no compiler provider, so nothing in this class can compile anything.");
 
-		foreach (var fileExtension in new[] { FileExts.CSharp, FileExts.FSharp, FileExts.Python })
+		foreach (var fileExtension in new[] { FileExts.CSharp, FileExts.VisualBasic, FileExts.FSharp, FileExts.Python })
 			IsTrue(provider.ContainsKey(fileExtension), $"No compiler is registered for '{fileExtension}', so every test below that compiles it fails for a reason that has nothing to do with the code it compiles.");
 	}
 
@@ -130,19 +130,43 @@ public class CompilationTests : BaseTestClass
 	/// The initializer is given the file system it writes the Python common modules into and the
 	/// extra modules to write there. Neither has a sensible stand-in: without them a script that
 	/// imports a common module fails at run time with an import error that names nothing, so both are
-	/// refused by name instead of quietly defaulted.
+	/// refused by name instead of quietly defaulted. The log receiver is also required for file
+	/// write errors and Python output.
 	/// </summary>
 	[TestMethod]
 	public async Task CompilationInitRefusesTheArgumentsItCannotWorkWithout()
 	{
+		var fileSystem = new MemoryFileSystem();
 		await ThrowsAsync<ArgumentNullException>(() => CompilationExtensions.Init(null, Helper.LogManager.Application, [], CancellationToken));
-		await ThrowsAsync<ArgumentNullException>(() => CompilationExtensions.Init(Paths.FileSystem, Helper.LogManager.Application, null, CancellationToken));
+		await ThrowsAsync<ArgumentNullException>(() => CompilationExtensions.Init(fileSystem, Helper.LogManager.Application, null, CancellationToken));
+		await ThrowsAsync<ArgumentNullException>(() => CompilationExtensions.Init(fileSystem, null, [], CancellationToken));
 	}
 
 	#endregion
 
 	[TestMethod]
 	public Task CSharpAnalyticsScripts() => TestAnalyticsScripts(_analyticsFolder.Put("CSharp"), FileExts.CSharp, CancellationToken);
+
+	[TestMethod]
+	public async Task VisualBasicCompilesAndRuns()
+	{
+		const string source = """
+			Public Class TestStrategy
+				Public Shared Function Answer() As Integer
+					Return 42
+				End Function
+			End Class
+			""";
+
+		var compiler = ServicesRegistry.CompilerProvider[FileExts.VisualBasic];
+		var references = await GetReferenceImages(false, false, CancellationToken);
+		var result = await compiler.Compile("test", [source], references, CancellationToken);
+		Validate(result);
+
+		using var context = compiler.CreateContext();
+		var type = result.GetAssembly(context).GetExportedTypes().Single();
+		((int)type.GetMethod("Answer").Invoke(null, null)).AssertEqual(42);
+	}
 
 	[TestMethod]
 	public Task FSharpAnalyticsScripts() => TestAnalyticsScripts(_analyticsFolder.Put("FSharp"), FileExts.FSharp, CancellationToken);

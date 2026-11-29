@@ -32,6 +32,27 @@ using StockSharp.Configuration;
 /// </summary>
 public static class CompilationExtensions
 {
+	private sealed class LazyCompiler(string extension, Func<ICompiler> createCompiler) : ICompiler
+	{
+		private readonly Lazy<ICompiler> _compiler = new(createCompiler);
+
+		public string Extension { get; } = extension;
+		public bool IsAssemblyPersistable => _compiler.Value.IsAssemblyPersistable;
+		public bool IsTabsSupported => _compiler.Value.IsTabsSupported;
+		public bool IsCaseSensitive => _compiler.Value.IsCaseSensitive;
+		public bool IsReferencesSupported => _compiler.Value.IsReferencesSupported;
+
+		public ICompilerContext CreateContext() => _compiler.Value.CreateContext();
+
+		public Task<CompilationError[]> Analyse(object analyzer, IEnumerable<object> analyzerSettings, string name,
+			IEnumerable<string> sources, IEnumerable<(string name, byte[] body)> refs, CancellationToken cancellationToken)
+			=> _compiler.Value.Analyse(analyzer, analyzerSettings, name, sources, refs, cancellationToken);
+
+		public Task<CompilationResult> Compile(string name, IEnumerable<string> sources,
+			IEnumerable<(string name, byte[] body)> refs, CancellationToken cancellationToken)
+			=> _compiler.Value.Compile(name, sources, refs, cancellationToken);
+	}
+
 	private class PythonStream(ILogReceiver logs) : Stream
 	{
 		private readonly ILogReceiver _logs = logs ?? throw new ArgumentNullException(nameof(logs));
@@ -162,8 +183,24 @@ public static class CompilationExtensions
 		}
 	}
 
+	private static ICompiler CreatePythonCompiler(string pythonUtilsPath, ILogReceiver logs)
+	{
+		var pythonEngine = Python.CreateEngine();
+
+		var paths = pythonEngine.GetSearchPaths();
+		paths.Add(pythonUtilsPath);
+		pythonEngine.SetSearchPaths(paths);
+
+		var pyIO = pythonEngine.Runtime.IO;
+		var outputStream = new PythonStream(logs);
+		pyIO.SetOutput(outputStream, Encoding.UTF8);
+		pyIO.SetErrorOutput(outputStream, Encoding.UTF8);
+
+		return new PythonCompiler(pythonEngine);
+	}
+
 	/// <summary>
-	/// Initializes the compilation environment, including Python engine setup, resource extraction, and compiler registration.
+	/// Prepares common Python files and registers the supported compilers.
 	/// </summary>
 	/// <param name="fileSystem">File system.</param>
 	/// <param name="logs">The log receiver for output and error messages.</param>
@@ -177,19 +214,10 @@ public static class CompilationExtensions
 		ArgumentNullException.ThrowIfNull(extraPythonCommon);
 
 		cancellationToken.ThrowIfCancellationRequested();
+		ArgumentNullException.ThrowIfNull(logs);
 
-		fileSystem.CreateDirectory(Paths.PythonUtilsPath);
-
-		var pythonEngine = Python.CreateEngine();
-
-		var paths = pythonEngine.GetSearchPaths();
-		paths.Add(Paths.PythonUtilsPath);
-		pythonEngine.SetSearchPaths(paths);
-
-		var pyIO = pythonEngine.Runtime.IO;
-		var outputStream = new PythonStream(logs);
-		pyIO.SetOutput(outputStream, Encoding.UTF8);
-		pyIO.SetErrorOutput(outputStream, Encoding.UTF8);
+		var pythonUtilsPath = Paths.PythonUtilsPath;
+		fileSystem.CreateDirectory(pythonUtilsPath);
 
 		foreach (var (name, body) in extraPythonCommon.Concat(GetPythonCommon()))
 		{
@@ -197,7 +225,7 @@ public static class CompilationExtensions
 
 			try
 			{
-				await fileSystem.WriteAllTextAsync(Path.Combine(Paths.PythonUtilsPath, name), body, cancellationToken: cancellationToken);
+				await fileSystem.WriteAllTextAsync(Path.Combine(pythonUtilsPath, name), body, cancellationToken: cancellationToken);
 			}
 			catch (OperationCanceledException)
 			{
@@ -214,9 +242,9 @@ public static class CompilationExtensions
 		ConfigManager.RegisterService(new CompilerProvider
 		{
 			{ FileExts.CSharp, new CSharpCompiler() },
-			{ FileExts.VisualBasic, new VisualBasicCompiler() },
-			{ FileExts.FSharp, new FSharpCompiler() },
-			{ FileExts.Python, new PythonCompiler(pythonEngine) }
+			{ FileExts.VisualBasic, new LazyCompiler(FileExts.VisualBasic, static () => new VisualBasicCompiler()) },
+			{ FileExts.FSharp, new LazyCompiler(FileExts.FSharp, static () => new FSharpCompiler()) },
+			{ FileExts.Python, new LazyCompiler(FileExts.Python, () => CreatePythonCompiler(pythonUtilsPath, logs)) }
 		});
 
 		ConfigManager.RegisterService<ICustomTypeDescriptorProvider>(new PythonCustomTypeDescriptorProvider());
