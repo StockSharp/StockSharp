@@ -1226,6 +1226,78 @@ public class DiagramStrategyRoundTripTests : BaseTestClass
 			.GetProperty("StartSecurities", BindingFlags.Instance | BindingFlags.NonPublic)
 			.GetValue(strategy);
 
+	[TestMethod]
+	[DataRow(false, false)]
+	[DataRow(true, false)]
+	[DataRow(true, true)]
+	public async Task OptionDiagramUsesTheCatalogAndQuotesOfItsRun(bool limitStrikes, bool lateQuote)
+	{
+		var asset = new Security { Id = "FUT@TEST", Type = SecurityTypes.Future };
+		var options = new[] { 90m, 100m, 110m }.Select(strike => new Security
+		{
+			Id = $"C{strike:0}@TEST",
+			Type = SecurityTypes.Option,
+			OptionType = OptionTypes.Call,
+			Strike = strike,
+			UnderlyingSecurityId = asset.Id,
+			ExpiryDate = _time.AddDays(30)
+		}).ToArray();
+		var catalog = new CollectionSecurityProvider([asset, .. options]);
+		var connector = new Mock<IConnector>();
+		connector.Setup(c => c.TransactionIdGenerator).Returns(new IncrementalIdGenerator());
+		connector.Setup(c => c.LookupByIdAsync(It.IsAny<SecurityId>(), It.IsAny<CancellationToken>()))
+			.Returns((SecurityId id, CancellationToken token) => catalog.LookupByIdAsync(id, token));
+		connector.Setup(c => c.LookupAsync(It.IsAny<SecurityLookupMessage>())).Returns(catalog.LookupAsync);
+		decimal? assetPrice = limitStrikes && !lateQuote ? 110m : null;
+		connector.Setup(c => c.GetSecurityValue(asset, Level1Fields.LastTradePrice)).Returns(() => (object)assetPrice);
+		connector.Setup(c => c.GetSecurityValue(It.Is<Security>(s => s.Type == SecurityTypes.Option), Level1Fields.ImpliedVolatility))
+			.Returns(25m);
+
+		var graph = new Graph();
+		graph.Strategy.Connector = connector.Object;
+		graph.Strategy.Security = asset;
+		graph.Strategy.Portfolio = Helper.CreatePortfolio();
+		var source = new SourceDiagramElement(DiagramSocketType.Security);
+		var strikes = new OptionsStrikesDiagramElement { LeftOffset = limitStrikes ? 0 : null, RightOffset = limitStrikes ? 0 : null };
+		var output = new RecordingDiagramElement();
+		var sourceNode = graph.Add(source);
+		var strikesNode = graph.Add(strikes);
+		var basketNode = graph.Add(new OptionsBasketBlackScholesDiagramElement { UseBlackModel = true });
+		graph.Link(sourceNode, SocketId(StaticSocketIds.Output), strikesNode, SocketId(StaticSocketIds.UnderlyingAsset));
+		graph.Link(strikesNode, SocketId(StaticSocketIds.Options), basketNode, SocketId(StaticSocketIds.Options));
+		graph.Link(basketNode, SocketId(StaticSocketIds.BlackScholes), graph.Add(output), SocketId(StaticSocketIds.Input));
+
+		await graph.Strategy.StartAsync(CancellationToken);
+		await graph.Strategy.Engine.OnMessageAsync(new StrategyEngine.StrategyStateMessage(ProcessStates.Started), CancellationToken);
+		source.Emit(_time, asset);
+		graph.Strategy.Flush(_time);
+
+		if (lateQuote)
+		{
+			output.Received.Count.AssertEqual(0);
+			assetPrice = 110m;
+			var quoteTime = _time.AddMinutes(1);
+			connector.Raise(c => c.ValuesChanged += null, asset,
+				new[] { new KeyValuePair<Level1Fields, object>(Level1Fields.LastTradePrice, assetPrice.Value) }, quoteTime, quoteTime);
+			output.Received.Single().Time.AssertEqual(quoteTime);
+		}
+
+		var basket = output.Received.Single().GetValue<BasketBlackScholes>();
+		basket.DataProvider.AssertSame(connector.Object);
+		basket.PositionProvider.AssertSame(graph.Strategy);
+		var models = basket.InnerModels.ToArray();
+		models.Length.AssertEqual(limitStrikes ? 1 : 3);
+		if (limitStrikes)
+			models.Single().Option.AssertSame(options[^1]);
+		models.All(model => model is Black && model.DefaultDeviation == 0.25m).AssertTrue();
+
+		var repeatedAt = _time.AddMinutes(2);
+		source.Emit(repeatedAt, asset);
+		graph.Strategy.Flush(repeatedAt);
+		output.Received.Count.AssertEqual(2);
+		output.Received.Last().GetValue<BasketBlackScholes>().AssertSame(basket);
+	}
+
 	/// <summary>
 	/// A reset is what a backtest does between runs, and every run has to trade like the first. An element
 	/// that forgets which of its outputs anyone is listening to registers orders that nothing downstream

@@ -57,10 +57,11 @@ public class OptionsBlackScholesDiagramElement : DiagramElement
 		if (_model == null)
 		{
 			var underlying = _underlyings.Get(option);
+			var marketData = Strategy.SafeGetConnector();
 
 			_model = UseBlackModel
-				? new Black(option, underlying, Strategy)
-				: new BlackScholes(option, underlying, Strategy);
+				? new Black(option, underlying, marketData)
+				: new BlackScholes(option, underlying, marketData);
 		}
 
 		RaiseProcessOutput(_outputSocket, value.Time, _model, value);

@@ -14,7 +14,8 @@ public class OptionsStrikesDiagramElement : DiagramElement
 {
 	private readonly DiagramSocket _outputSocket;
 
-	private Security _asset;
+	private DiagramSocketValue _pendingAsset;
+	private IMarketDataProvider _priceSource;
 	private readonly Dictionary<SecurityId, Security[]> _derivatives = [];
 
 	/// <inheritdoc />
@@ -95,31 +96,70 @@ public class OptionsStrikesDiagramElement : DiagramElement
 
 	private void ProcessUnderlyingAsset(DiagramSocketValue value)
 	{
-		_asset = (Security)value.Value;
+		StopWaitingForPrice();
 
-		if (_asset == null)
+		if (value.GetValue<Security>() is not { } asset)
 			return;
 
-		if (_asset.GetCurrentPrice(ServicesRegistry.MarketDataProvider) is not decimal assetPrice)
+		if (LeftOffset is null && RightOffset is null)
+		{
+			PublishOptions(asset, value, value.Time, null);
+			return;
+		}
+
+		var provider = Strategy.SafeGetConnector();
+		if (asset.GetCurrentPrice(provider) is decimal price)
+		{
+			PublishOptions(asset, value, value.Time, price);
+			return;
+		}
+
+		_pendingAsset = value;
+		_priceSource = provider;
+		provider.ValuesChanged += OnMarketDataChanged;
+	}
+
+	private void OnMarketDataChanged(Security security, IEnumerable<KeyValuePair<Level1Fields, object>> changes, DateTime serverTime, DateTime localTime)
+	{
+		if (_pendingAsset is not { Value: Security asset } pending || _priceSource is not { } provider ||
+			security.ToSecurityId() != asset.ToSecurityId() ||
+			!changes.Any(change => change.Key == Level1Fields.LastTradePrice) ||
+			asset.GetCurrentPrice(provider) is not decimal price)
 			return;
 
-		IEnumerable<Security> options = _derivatives.TryGetValue(_asset.ToSecurityId(), out var derivatives)
-			? derivatives
-			: throw new InvalidOperationException(LocalizedStrings.SecurityNoFound.Put(_asset.Id));
+		StopWaitingForPrice();
+		PublishOptions(asset, pending, serverTime, price);
+		Strategy.Flush(serverTime);
+	}
+
+	private void StopWaitingForPrice()
+	{
+		if (_priceSource is { } provider)
+			provider.ValuesChanged -= OnMarketDataChanged;
+
+		_priceSource = null;
+		_pendingAsset = null;
+	}
+
+	private void PublishOptions(Security asset, DiagramSocketValue source, DateTime time, decimal? price)
+	{
+		if (!_derivatives.TryGetValue(asset.ToSecurityId(), out var derivatives))
+			throw new InvalidOperationException(LocalizedStrings.SecurityNoFound.Put(asset.Id));
 
 		var optionType = OptionType;
-
-		if (optionType != null)
-			options = options.Filter(optionType.Value);
-
-		var arr = options.ToArray();
-
-		if (arr.GetCentralStrike(assetPrice)?.Strike is not decimal centralStrike)
+		var options = derivatives.Where(option => option.Strike is not null && (optionType is null || option.OptionType == optionType)).ToArray();
+		if (options.Length == 0)
 			return;
 
-		Security[] filtered = [.. arr.FilterByStrikes(centralStrike, LeftOffset, RightOffset)];
+		if (price is decimal assetPrice)
+		{
+			if (options.GetCentralStrike(assetPrice)?.Strike is not decimal centralStrike)
+				return;
 
-		RaiseProcessOutput(_outputSocket, value.Time, filtered, value);
+			options = [.. options.FilterByStrikes(centralStrike, LeftOffset, RightOffset)];
+		}
+
+		RaiseProcessOutput(_outputSocket, time, options, source);
 	}
 
 	/// <inheritdoc/>
@@ -134,9 +174,16 @@ public class OptionsStrikesDiagramElement : DiagramElement
 		foreach (var asset in Strategy.StartSecurities)
 		{
 			_derivatives[asset.ToSecurityId()] = await asset
-				.GetDerivativesAsync(ServicesRegistry.SecurityProvider, expirationDate)
+				.GetDerivativesAsync(Strategy, expirationDate)
 				.ToArrayAsync(cancellationToken);
 		}
+	}
+
+	/// <inheritdoc/>
+	protected override void OnStop()
+	{
+		StopWaitingForPrice();
+		base.OnStop();
 	}
 
 	/// <inheritdoc/>
@@ -144,6 +191,6 @@ public class OptionsStrikesDiagramElement : DiagramElement
 	{
 		base.OnReseted();
 
-		_asset = default;
+		StopWaitingForPrice();
 	}
 }

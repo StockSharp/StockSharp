@@ -73,15 +73,16 @@ public class OptionsBasketBlackScholesDiagramElement : DiagramElement
 		if (_options is null)
 			return;
 
-		_blackScholes = new BasketBlackScholes(Strategy, Strategy);
+		var marketData = Strategy.SafeGetConnector();
+		_blackScholes = new BasketBlackScholes(marketData, Strategy);
 
 		foreach (var option in _options)
 		{
 			var underlying = _underlyings.Get(option);
 
 			var model = UseBlackModel
-				? new Black(option, underlying, Strategy)
-				: new BlackScholes(option, underlying, Strategy);
+				? new Black(option, underlying, marketData)
+				: new BlackScholes(option, underlying, marketData);
 
 			_blackScholes.InnerModels.Add(model);
 		}
@@ -89,9 +90,13 @@ public class OptionsBasketBlackScholesDiagramElement : DiagramElement
 
 	private void ProcessOptions(DiagramSocketValue value)
 	{
-		_options = value.GetValue<IEnumerable<Security>>()?.ToArray();
-
-		EnsureModel();
+		var options = value.GetValue<IEnumerable<Security>>()?.ToArray();
+		if (!ReferenceEquals(_options, options) &&
+			(_options is null || options is null || !_options.SequenceEqual(options)))
+		{
+			_options = options;
+			EnsureModel();
+		}
 
 		RaiseProcessOutput(_outputSocket, value.Time, _blackScholes, value);
 	}
