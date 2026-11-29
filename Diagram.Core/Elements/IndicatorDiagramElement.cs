@@ -130,7 +130,8 @@ public class IndicatorDiagramElement : DiagramElement
 			if (value.InputValue == typeof(PairIndicatorValue<decimal>))
 				_additionalInput = AddInput(GenerateSocketId(_input2Id), LocalizedStrings.Input, DiagramSocketType.Any, OnProcessAdditionalValue);
 
-			_indicatorParams = indicator is null ? [] : [.. GetIndicatorParams(value.Indicator, indicator, order: 20)];
+			_indicatorParams = indicator is null ? [] :
+				[.. GetIndicatorParams(value.Indicator, indicator, new(ReferenceEqualityComparer.Instance), order: 20)];
 			_indicatorParams.ForEach(AddParam);
 
 			if (indicator is not null)
@@ -201,8 +202,12 @@ public class IndicatorDiagramElement : DiagramElement
 		ShowParameters = true;
 	}
 
-	private IEnumerable<IDiagramElementParam> GetIndicatorParams(Type indicatorType, IIndicator indicator, string name = "", string prefix = "", int order = 0)
+	private IEnumerable<IDiagramElementParam> GetIndicatorParams(Type indicatorType, IIndicator indicator,
+		HashSet<IIndicator> ancestors, string name = "", string prefix = "", int order = 0)
 	{
+		if (!ancestors.Add(indicator))
+			return [];
+
 		var parameters = new List<IDiagramElementParam>();
 
 		var props = (ServicesRegistry.TryCustomTypeDescriptorProvider?.TryGet(indicatorType, indicator, out var descriptor) == true
@@ -210,17 +215,29 @@ public class IndicatorDiagramElement : DiagramElement
 			: TypeDescriptor.GetProperties(indicatorType)
 		).Typed();
 
-		foreach (var propertyInfo in props.Where(p => p.IsBrowsable && !p.IsReadOnly))
+		foreach (var propertyInfo in props.Where(p => p.IsBrowsable))
 		{
+			var propType = propertyInfo.PropertyType.GetUnderlyingType() ?? propertyInfo.PropertyType;
+			if (propType.Is<IIndicator>())
+			{
+				if (propertyInfo.GetValue(indicator) is IIndicator innerIndicator)
+				{
+					var displayName = propertyInfo.GetDisplayName();
+					parameters.AddRange(GetIndicatorParams(innerIndicator.GetType(), innerIndicator, ancestors,
+						name + propertyInfo.Name + ".", prefix + displayName + " -> ", order + parameters.Count));
+				}
+				continue;
+			}
+
+			if (propertyInfo.IsReadOnly)
+				continue;
+
 			IDiagramElementParam createParam(Type propType)
 			{
 				var getter = propertyInfo.GetValue;
 				var setter = propertyInfo.SetValue;
 				return (IDiagramElementParam)_createParamMethod.Make(propType).Invoke(this, [indicator, getter, setter, name, propertyInfo.Name, propertyInfo.GetDisplayName(), prefix, order + parameters.Count]);
 			}
-
-			var propType = propertyInfo.PropertyType;
-			propType = propType.GetUnderlyingType() ?? propType;
 
 			if (propType.IsPrimitive ||
 				propType == typeof(decimal) ||
@@ -238,13 +255,6 @@ public class IndicatorDiagramElement : DiagramElement
 				param.Attributes.AddRange(propertyInfo.Attributes.OfType<ItemsSourceAttribute>());
 
 				parameters.Add(param);
-			}
-			else if (propType.Is<IIndicator>())
-			{
-				var innerIndicator = (IIndicator)propertyInfo.GetValue(indicator);
-				var displayName = propertyInfo.GetDisplayName();
-
-				parameters.AddRange(GetIndicatorParams(innerIndicator.GetType(), innerIndicator, name + propertyInfo.Name + ".", prefix + displayName + " -> ", order + parameters.Count));
 			}
 			else if (propType.Is<ICandlePattern>())
 			{
@@ -294,6 +304,7 @@ public class IndicatorDiagramElement : DiagramElement
 			}
 		}
 
+		ancestors.Remove(indicator);
 		return parameters;
 	}
 
@@ -315,7 +326,7 @@ public class IndicatorDiagramElement : DiagramElement
 			.SetOnValueChangedHandler(v =>
 			{
 				setValue(indicator, v);
-				SetElementName(indicator.ToString());
+				SetElementName(Indicator?.ToString());
 			});
 	}
 

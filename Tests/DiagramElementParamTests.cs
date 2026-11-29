@@ -9,6 +9,28 @@ using StockSharp.Localization;
 [TestClass]
 public class DiagramElementParamTests : BaseTestClass
 {
+	[TestMethod]
+	public void AComplexIndicatorsPartsExposeEditablePeriods()
+	{
+		using var type = new IndicatorType(typeof(RelativeVigorIndex));
+		using var element = new IndicatorDiagramElement { Type = type };
+
+		var properties = System.ComponentModel.TypeDescriptor.GetProperties(element);
+		var averageLength = properties["Average.Length"];
+		var signalLength = properties["Signal.Length"];
+		IsNotNull(averageLength);
+		IsNotNull(signalLength);
+		IsFalse(averageLength.IsReadOnly);
+		IsFalse(signalLength.IsReadOnly);
+
+		averageLength.SetValue(element, 7);
+		signalLength.SetValue(element, 9);
+		var indicator = (RelativeVigorIndex)element.Indicator;
+		AreEqual(7, indicator.Average.Length);
+		AreEqual(9, indicator.Signal.Length);
+		AreEqual(indicator.ToString(), element.Name);
+	}
+
 	/// <summary>
 	/// The chart panel names its collections of chart elements and of axes in the interface's language: a property grid
 	/// shows these names, and a Russian one showed "Candles" and "Chart axes".
