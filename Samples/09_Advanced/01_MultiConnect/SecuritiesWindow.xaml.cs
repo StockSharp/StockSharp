@@ -8,7 +8,6 @@ using System.Windows;
 using Ecng.Collections;
 using Ecng.Common;
 using Ecng.Xaml;
-using Ecng.Serialization;
 using Ecng.ComponentModel;
 
 using StockSharp.Algo;
@@ -21,9 +20,7 @@ using SelectionChangedEventArgs = System.Windows.Controls.SelectionChangedEventA
 
 public partial class SecuritiesWindow
 {
-	// SettingsWindow of the published StockSharp.Xaml package takes its settings as IPersistable.
-#pragma warning disable CS0618
-	private class DatesSettings : NotifiableObject, IPersistable
+	private class DatesSettings : NotifiableObject
 	{
 		private DateTime? _from;
 
@@ -76,16 +73,6 @@ public partial class SecuritiesWindow
 		public MarketDataBuildModes BuildMode { get; set; } = MarketDataBuildModes.LoadAndBuild;
 
 		public bool IsFinishedOnly { get; set; }
-
-		void IPersistable.Load(SettingsStorage storage)
-		{
-			throw new NotSupportedException();
-		}
-
-		void IPersistable.Save(SettingsStorage storage)
-		{
-			throw new NotSupportedException();
-		}
 	}
 
 	private class Level1DatesSettings : DatesSettings
@@ -103,7 +90,7 @@ public partial class SecuritiesWindow
 		}
 	}
 
-	private class DepthSettings : IPersistable
+	private class DepthSettings
 	{
 		public DateTime? From { get; set; }
 
@@ -114,18 +101,7 @@ public partial class SecuritiesWindow
 		public DataType BuildFrom { get; set; } = DataType.OrderLog;
 
 		public MarketDataBuildModes BuildMode { get; set; } = MarketDataBuildModes.Build;
-
-		void IPersistable.Load(SettingsStorage storage)
-		{
-			throw new NotSupportedException();
-		}
-
-		void IPersistable.Save(SettingsStorage storage)
-		{
-			throw new NotSupportedException();
-		}
 	}
-#pragma warning restore CS0618
 
 	private readonly SynchronizedDictionary<SecurityId, CachedSynchronizedList<QuotesWindow>> _quotesWindows = new();
 	private readonly SynchronizedDictionary<Subscription, QuotesWindow> _quotesWindowsBySubscription = new();
