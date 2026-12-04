@@ -3,6 +3,7 @@
 using StockSharp.Algo.Candles.Patterns;
 
 [TestClass]
+[DoNotParallelize]
 public class PatternsTests : BaseTestClass
 {
 	private static readonly SecurityId _secId = Helper.CreateSecurityId();
