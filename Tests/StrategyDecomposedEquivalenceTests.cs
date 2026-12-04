@@ -104,6 +104,7 @@ public class StrategyDecomposedEquivalenceTests : BaseTestClass
 
 	private static void AttachAndActivate(TestStrategy strategy, Subscription sub, Order order)
 	{
+		order.StrategyId = strategy.Id.To<string>();
 		strategy.OnConnectorOrderReceived(sub, order);
 		order.State = OrderStates.Active;
 		strategy.OnConnectorOrderReceived(sub, order);
@@ -1390,6 +1391,8 @@ public class StrategyDecomposedEquivalenceTests : BaseTestClass
 
 		AreEqual(5m, strategy.Position,
 			$"Position should reflect only primary security trades. Got {strategy.Position}.");
+		AreEqual(5m, strategy.GetPositionValue(securityA, portfolio));
+		AreEqual(3m, strategy.GetPositionValue(securityB, portfolio));
 	}
 
 	[TestMethod]
@@ -1820,6 +1823,7 @@ public class StrategyDecomposedEquivalenceTests : BaseTestClass
 		strategy.Subscriptions.Subscribe(sub);
 
 		var order = CreateOrder(security, portfolio, Sides.Buy, 100, 10);
+		order.StrategyId = strategy.Id.To<string>();
 		strategy.OnConnectorOrderReceived(sub, order); // Pending
 
 		order.State = OrderStates.Active;
@@ -1912,6 +1916,7 @@ public class StrategyDecomposedEquivalenceTests : BaseTestClass
 		strategy.Subscriptions.Subscribe(sub);
 
 		var order = CreateOrder(security, portfolio, Sides.Buy, 100m, 10m);
+		order.StrategyId = strategy.Id.To<string>();
 
 		// First delivery: Pending - attaches/tracks the order, no latency yet.
 		strategy.OnConnectorOrderReceived(sub, order);

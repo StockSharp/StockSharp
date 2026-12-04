@@ -1695,24 +1695,8 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 		if (_pendingOwnOrders.Contains(order))
 			return true;
 
-		if (order.UserOrderId.EqualsIgnoreCase(EnsureGetId()))
-			return true;
-
-		return false;
-	}
-
-	private bool CanAttachUnclaimedPendingOrder(Order order)
-	{
-		if (order.State != OrderStates.Pending || !order.UserOrderId.IsEmpty())
-			return false;
-
-		if (Security is not null && order.Security is not null && order.Security.ToSecurityId() != Security.ToSecurityId())
-			return false;
-
-		if (Portfolio is not null && order.Portfolio is not null && !order.Portfolio.Name.EqualsIgnoreCase(Portfolio.Name))
-			return false;
-
-		return true;
+		var ownerId = order.StrategyId.IsEmpty() ? order.UserOrderId : order.StrategyId;
+		return ownerId.EqualsIgnoreCase(EnsureGetId());
 	}
 
 	private string EnsureGetId() => _idStr ??= Id.To<string>();
@@ -2231,7 +2215,7 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 		if (!Subscriptions.CanProcess(sub))
 			return;
 
-		var isOwnOrder = OrderProcessor.IsTracked(order) || CanAttach(order) || CanAttachUnclaimedPendingOrder(order);
+		var isOwnOrder = OrderProcessor.IsTracked(order) || CanAttach(order);
 
 		if (isOwnOrder)
 		{
@@ -2242,7 +2226,7 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 
 		OrderReceived?.Invoke(sub, order);
 
-		if (order.Volume > 0)
+		if (isOwnOrder && order.Volume > 0)
 		{
 			EnsureActiveOrderBalance(order);
 			var res = _posManager.ProcessOrder(order);

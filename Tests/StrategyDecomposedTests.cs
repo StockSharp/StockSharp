@@ -885,7 +885,7 @@ public class StrategyDecomposedTests : BaseTestClass
 	private static MyTrade PrepareFill(Strategy strategy, Subscription sub, Security security, Portfolio portfolio,
 		Sides side, decimal price, decimal volume, long txId, long tradeId, decimal commission)
 	{
-		var order = CreateNewFeatureOrder(security, portfolio, side, price, volume, txId);
+		var order = CreateNewFeatureOrder(strategy, security, portfolio, side, price, volume, txId);
 		order.Balance = order.Volume;
 
 		strategy.OnConnectorOrderReceived(sub, order);
@@ -1710,8 +1710,9 @@ public class StrategyDecomposedTests : BaseTestClass
 		using var owner = new BuyOnSignalStrategy { Connector = connector };
 		using var foreign = new BuyOnSignalStrategy { Connector = connector };
 		var ownerSubscription = owner.OrderLookup;
+		var foreignSubscription = foreign.OrderLookup;
 		owner.Subscriptions.Subscribe(ownerSubscription);
-		foreign.Subscriptions.Subscribe(foreign.OrderLookup);
+		foreign.Subscriptions.Subscribe(foreignSubscription);
 
 		var order = new Order
 		{
@@ -1735,7 +1736,7 @@ public class StrategyDecomposedTests : BaseTestClass
 		var receivedCount = 0;
 		owner.OwnTradeReceived += (_, _) => receivedCount++;
 
-		foreign.OnTradeReceived(connectorSubscription, trade);
+		foreign.OnTradeReceived(foreignSubscription, trade);
 		owner.OnTradeReceived(connectorSubscription, trade);
 		owner.OnTradeReceived(ownerSubscription, trade);
 
@@ -1806,6 +1807,7 @@ public class StrategyDecomposedTests : BaseTestClass
 			Price = 100,
 			Volume = 10,
 			Commission = 3m,
+			StrategyId = strategy.Id.To<string>(),
 			Security = security,
 			Portfolio = portfolio,
 			Time = DateTime.UtcNow,
@@ -1907,6 +1909,7 @@ public class StrategyDecomposedTests : BaseTestClass
 			Price = 100,
 			Volume = 10,
 			Commission = 2m,
+			StrategyId = strategy.Id.To<string>(),
 			Security = security,
 			Portfolio = portfolio,
 			Time = DateTime.UtcNow,
@@ -1920,6 +1923,7 @@ public class StrategyDecomposedTests : BaseTestClass
 			Price = 110,
 			Volume = 5,
 			Commission = 1m,
+			StrategyId = strategy.Id.To<string>(),
 			Security = security,
 			Portfolio = portfolio,
 			Time = DateTime.UtcNow,
@@ -2163,6 +2167,7 @@ public class StrategyDecomposedTests : BaseTestClass
 		{
 			TransactionId = 1,
 			State = OrderStates.Pending,
+			StrategyId = strategy.Id.To<string>(),
 			Side = Sides.Buy,
 			Price = 100,
 			Volume = 10,
@@ -2232,6 +2237,7 @@ public class StrategyDecomposedTests : BaseTestClass
 		{
 			TransactionId = 1, State = OrderStates.Pending,
 			Side = Sides.Buy, Price = 100, Volume = 5,
+			StrategyId = strategy.Id.To<string>(),
 			Security = security, Portfolio = portfolio, Time = DateTime.UtcNow,
 		};
 		strategy.OnConnectorOrderReceived(sub, buyOrder);
@@ -2257,6 +2263,7 @@ public class StrategyDecomposedTests : BaseTestClass
 		{
 			TransactionId = 2, State = OrderStates.Pending,
 			Side = Sides.Sell, Price = 110, Volume = 5,
+			StrategyId = strategy.Id.To<string>(),
 			Security = security, Portfolio = portfolio, Time = DateTime.UtcNow,
 		};
 		strategy.OnConnectorOrderReceived(sub, sellOrder);
@@ -2333,9 +2340,6 @@ public class StrategyDecomposedTests : BaseTestClass
 	[TestMethod]
 	public void Composite_OrderFiltering_OnlyOwnOrdersTracked()
 	{
-		// Strategy should only track its own orders (via CanAttach/UserOrderId).
-		// Currently Strategy attaches any order from any subscription.
-
 		var connMock = CreateMockConnector();
 		var security = CreateSecurity();
 		var portfolio = CreatePortfolio();
@@ -2375,6 +2379,189 @@ public class StrategyDecomposedTests : BaseTestClass
 	}
 
 	[TestMethod]
+	public void AForeignOrderDoesNotChangeTheStrategyPosition()
+	{
+		var security = CreateSecurity();
+		var portfolio = CreatePortfolio();
+		using var strategy = new BuyOnSignalStrategy
+		{
+			Connector = CreateMockConnector().Object,
+			Security = security,
+			Portfolio = portfolio,
+		};
+		var subscription = strategy.OrderLookup;
+		strategy.Subscriptions.Subscribe(subscription);
+
+		var ownOrder = new Order
+		{
+			TransactionId = 1,
+			State = OrderStates.Active,
+			Side = Sides.Buy,
+			Price = 100m,
+			Volume = 5m,
+			Balance = 3m,
+			Security = security,
+			Portfolio = portfolio,
+			UserOrderId = strategy.Id.To<string>(),
+			Time = DateTime.UtcNow,
+		};
+		strategy.OnConnectorOrderReceived(subscription, ownOrder);
+		AreEqual(2m, strategy.Position);
+
+		var foreignOrder = new Order
+		{
+			TransactionId = 2,
+			State = OrderStates.Active,
+			Side = Sides.Sell,
+			Price = 100m,
+			Volume = 10m,
+			Balance = 4m,
+			Security = security,
+			Portfolio = portfolio,
+			UserOrderId = Guid.NewGuid().To<string>(),
+			Time = DateTime.UtcNow,
+		};
+		strategy.OnConnectorOrderReceived(subscription, foreignOrder);
+
+		IsFalse(strategy.OrderProcessor.IsTracked(foreignOrder));
+		AreEqual(2m, strategy.Position);
+	}
+
+	public enum ForeignOrderIdentifiers
+	{
+		Missing,
+		ForeignStrategy,
+		ConflictingIdentifiers,
+	}
+
+	[TestMethod]
+	[DataRow(ForeignOrderIdentifiers.Missing)]
+	[DataRow(ForeignOrderIdentifiers.ForeignStrategy)]
+	[DataRow(ForeignOrderIdentifiers.ConflictingIdentifiers)]
+	public void AForeignPendingOrderDoesNotAffectStrategyAccounting(ForeignOrderIdentifiers identifiers)
+	{
+		var connector = CreateMockConnector();
+		var security = CreateSecurity();
+		var portfolio = CreatePortfolio();
+		using var strategy = new Strategy { Connector = connector.Object, Security = security, Portfolio = portfolio };
+		var subscription = strategy.OrderLookup;
+		strategy.Subscriptions.Subscribe(subscription);
+
+		var order = CreateNewFeatureOrder(null, security, portfolio, Sides.Sell, 100m, 10m, txId: 1);
+		order.Balance = order.Volume;
+
+		if (identifiers != ForeignOrderIdentifiers.Missing)
+			order.StrategyId = Guid.NewGuid().To<string>();
+
+		if (identifiers == ForeignOrderIdentifiers.ConflictingIdentifiers)
+			order.UserOrderId = strategy.Id.To<string>();
+
+		connector.Raise(c => c.OrderReceived += null, subscription, order);
+		order.State = OrderStates.Active;
+		order.Balance = 7m;
+		connector.Raise(c => c.OrderReceived += null, subscription, order);
+
+		var trade = CreateNewFeatureTrade(order, tradeId: 1, price: 100m, volume: 3m);
+		trade.Commission = 2m;
+		connector.Raise(c => c.OwnTradeReceived += null, subscription, trade);
+
+		AreEqual(0m, strategy.Position);
+		IsNull(strategy.GetPositionValue(security, portfolio));
+		IsFalse(strategy.OrderProcessor.IsTracked(order));
+		IsFalse(strategy.Trades.MyTrades.Any());
+		IsNull(strategy.Trades.Commission);
+		AreEqual(7m, order.Balance);
+	}
+
+	[TestMethod]
+	public async Task InterleavedConnectorOrdersStayWithTheirStrategyAndInstrument()
+	{
+		var connector = CreateMockConnector();
+		var first = CreateSecurity("AAA@NYSE");
+		var second = CreateSecurity("BBB@NYSE");
+		var portfolio = CreatePortfolio();
+		using var strategy = new Strategy { Connector = connector.Object, Security = first, Portfolio = portfolio };
+		using var otherStrategy = new Strategy { Connector = connector.Object, Security = first, Portfolio = portfolio };
+		await MarkStartedAsync(strategy, CancellationToken);
+		await MarkStartedAsync(otherStrategy, CancellationToken);
+		var subscription = strategy.OrderLookup;
+		var otherSubscription = otherStrategy.OrderLookup;
+
+		void PublishOrder(Order order)
+		{
+			connector.Raise(c => c.OrderReceived += null, subscription, order);
+			connector.Raise(c => c.OrderReceived += null, otherSubscription, order);
+		}
+
+		void PublishTrade(MyTrade trade)
+		{
+			connector.Raise(c => c.OwnTradeReceived += null, subscription, trade);
+			connector.Raise(c => c.OwnTradeReceived += null, otherSubscription, trade);
+		}
+
+		Order OpenOrder(Strategy owner, Security security, Sides side, decimal price, decimal volume, long transactionId)
+		{
+			var order = CreateNewFeatureOrder(owner, security, portfolio, side, price, volume, transactionId);
+			order.State = OrderStates.Active;
+			order.Balance = volume;
+			order.UserOrderId = $"client-{transactionId}";
+			PublishOrder(order);
+			return order;
+		}
+
+		var firstOrder = OpenOrder(strategy, first, Sides.Buy, 100m, 10m, 1);
+		var secondOrder = OpenOrder(strategy, second, Sides.Sell, 200m, 6m, 2);
+		var otherOrder = OpenOrder(otherStrategy, first, Sides.Sell, 100m, 5m, 3);
+		var firstTrade = CreateNewFeatureTrade(firstOrder, tradeId: 1, price: 100m, volume: 4m);
+		var secondTrade = CreateNewFeatureTrade(secondOrder, tradeId: 1, price: 200m, volume: 3m);
+
+		PublishTrade(firstTrade);
+		AreEqual(4m, strategy.GetPositionValue(first, portfolio));
+		AreEqual(0m, strategy.GetPositionValue(second, portfolio));
+		PublishTrade(CreateNewFeatureTrade(otherOrder, tradeId: 3, price: 100m, volume: 2m));
+		PublishTrade(secondTrade);
+		PublishOrder(firstOrder);
+		PublishTrade(firstTrade);
+
+		AreEqual(4m, firstTrade.Position);
+		AreEqual(-3m, secondTrade.Position);
+		AreEqual(6m, firstOrder.Balance);
+		AreEqual(3m, secondOrder.Balance);
+		AreEqual(4m, strategy.Position);
+		AreEqual(-3m, strategy.GetPositionValue(second, portfolio));
+		AreEqual(-2m, otherStrategy.Position);
+		AreEqual(2, strategy.Trades.MyTrades.Count());
+		AreEqual(1, otherStrategy.Trades.MyTrades.Count());
+
+		Order RegisterClosingOrder(Security security, Sides side, decimal price, decimal volume, long transactionId)
+		{
+			var order = strategy.CreateOrder(side, price, volume, security);
+			order.TransactionId = transactionId;
+			strategy.RegisterOrder(order);
+			connector.Verify(c => c.RegisterOrder(order), Times.Once());
+			order.State = OrderStates.Active;
+			order.Balance = volume;
+			PublishOrder(order);
+			return order;
+		}
+
+		strategy.TradingMode = StrategyTradingModes.ReducePositionOnly;
+		var firstClose = RegisterClosingOrder(first, Sides.Sell, 105m, 1m, 4);
+		var secondClose = RegisterClosingOrder(second, Sides.Buy, 190m, 2m, 5);
+		PublishTrade(CreateNewFeatureTrade(secondClose, tradeId: 2, price: 190m, volume: 2m));
+		AreEqual(4m, strategy.GetPositionValue(first, portfolio));
+		AreEqual(20m, strategy.PnLManager.RealizedPnL);
+		PublishTrade(CreateNewFeatureTrade(firstClose, tradeId: 2, price: 105m, volume: 1m));
+
+		AreEqual(3m, strategy.PositionsList[(first.ToSecurityId(), portfolio.Name)]);
+		AreEqual(-1m, strategy.PositionsList[(second.ToSecurityId(), portfolio.Name)]);
+		AreEqual(2, strategy.PositionsList.Count);
+		AreEqual(25m, strategy.PnLManager.RealizedPnL);
+		AreEqual(-2m, otherStrategy.Position);
+		AreEqual(0m, otherStrategy.PnLManager.RealizedPnL);
+	}
+
+	[TestMethod]
 	public void Composite_PnL_UpdatesOnPositionChange()
 	{
 		// When position changes from trades, PnL should be recalculated.
@@ -2399,6 +2586,7 @@ public class StrategyDecomposedTests : BaseTestClass
 		{
 			TransactionId = 1, State = OrderStates.Pending,
 			Side = Sides.Buy, Price = 100, Volume = 10,
+			StrategyId = strategy.Id.To<string>(),
 			Security = security, Portfolio = portfolio, Time = DateTime.UtcNow,
 		};
 		strategy.OnConnectorOrderReceived(sub, buyOrder);
@@ -2421,6 +2609,7 @@ public class StrategyDecomposedTests : BaseTestClass
 		{
 			TransactionId = 2, State = OrderStates.Pending,
 			Side = Sides.Sell, Price = 110, Volume = 10,
+			StrategyId = strategy.Id.To<string>(),
 			Security = security, Portfolio = portfolio, Time = DateTime.UtcNow,
 		};
 		strategy.OnConnectorOrderReceived(sub, sellOrder);
@@ -2567,6 +2756,7 @@ public class StrategyDecomposedTests : BaseTestClass
 		{
 			TransactionId = 1,
 			State = OrderStates.Pending,
+			StrategyId = strategy.Id.To<string>(),
 			Side = Sides.Buy,
 			Price = 100,
 			Volume = 10,
@@ -2796,6 +2986,7 @@ public class StrategyDecomposedTests : BaseTestClass
 		{
 			TransactionId = 1,
 			State = OrderStates.Pending,
+			StrategyId = strategy.Id.To<string>(),
 			Side = Sides.Buy,
 			Price = 100,
 			Volume = 10,
@@ -3091,11 +3282,12 @@ public class StrategyDecomposedTests : BaseTestClass
 
 	private static readonly DateTime _newFeatureTradeTime = new(2024, 1, 1, 10, 0, 0, DateTimeKind.Utc);
 
-	private static Order CreateNewFeatureOrder(Security security, Portfolio portfolio, Sides side, decimal price, decimal volume, long txId)
+	private static Order CreateNewFeatureOrder(Strategy owner, Security security, Portfolio portfolio, Sides side, decimal price, decimal volume, long txId)
 		=> new()
 		{
 			TransactionId = txId,
 			State = OrderStates.Pending,
+			StrategyId = owner?.Id.To<string>(),
 			Side = side,
 			Price = price,
 			Volume = volume,
@@ -3121,13 +3313,11 @@ public class StrategyDecomposedTests : BaseTestClass
 			},
 		};
 
-	// Drive a Pending->Active->fill cycle for one order, stamped with the strategy id (UserOrderId) so
-	// CanAttach owns it on any security/portfolio (auto-attach only covers the primary Security+Portfolio).
+	// Drive a Pending->Active->fill cycle for an order with a strategy identifier.
 	private static void RegisterFillThroughStrategy(Strategy strategy, Subscription sub,
 		Security security, Portfolio portfolio, Sides side, decimal price, decimal volume, long txId, long tradeId)
 	{
-		var order = CreateNewFeatureOrder(security, portfolio, side, price, volume, txId);
-		order.UserOrderId = strategy.Id.To<string>();
+		var order = CreateNewFeatureOrder(strategy, security, portfolio, side, price, volume, txId);
 
 		strategy.OnConnectorOrderReceived(sub, order);
 		order.State = OrderStates.Active;
@@ -3372,7 +3562,7 @@ public class StrategyDecomposedTests : BaseTestClass
 		strategy.OrderReceived += (_, o) => { receivedOrder = o; sequence.Add("received"); };
 
 		// Pending snapshot: only OrderReceived fires (not yet Registered).
-		var order = CreateNewFeatureOrder(security, portfolio, Sides.Buy, 100m, 10m, txId: 1);
+		var order = CreateNewFeatureOrder(strategy, security, portfolio, Sides.Buy, 100m, 10m, txId: 1);
 		strategy.OnConnectorOrderReceived(sub, order);
 
 		sequence.SequenceEqual(["received"]).AssertTrue();
@@ -3412,7 +3602,7 @@ public class StrategyDecomposedTests : BaseTestClass
 		strategy.Trades.TradeAdded += t => { addedTrade = t; sequence.Add("added"); };
 		strategy.OwnTradeReceived += (_, t) => { publicTrade = t; sequence.Add("public"); };
 
-		var order = CreateNewFeatureOrder(security, portfolio, Sides.Buy, 100m, 10m, txId: 1);
+		var order = CreateNewFeatureOrder(strategy, security, portfolio, Sides.Buy, 100m, 10m, txId: 1);
 		strategy.OnConnectorOrderReceived(sub, order);
 		order.State = OrderStates.Active;
 		strategy.OnConnectorOrderReceived(sub, order);
@@ -3541,7 +3731,7 @@ public class StrategyDecomposedTests : BaseTestClass
 		var sub = new Subscription(DataType.Transactions);
 		strategy.Subscriptions.Subscribe(sub);
 
-		var order = CreateNewFeatureOrder(security, portfolio, Sides.Buy, 100m, 10m, txId: 1);
+		var order = CreateNewFeatureOrder(strategy, security, portfolio, Sides.Buy, 100m, 10m, txId: 1);
 		order.Balance = order.Volume;
 
 		strategy.OnConnectorOrderReceived(sub, order);
@@ -3581,7 +3771,7 @@ public class StrategyDecomposedTests : BaseTestClass
 		strategy.Subscriptions.Subscribe(sub1);
 		strategy.Subscriptions.Subscribe(sub2);
 
-		var order = CreateNewFeatureOrder(security, portfolio, Sides.Buy, 100m, 10m, txId: 1);
+		var order = CreateNewFeatureOrder(strategy, security, portfolio, Sides.Buy, 100m, 10m, txId: 1);
 		order.Balance = order.Volume;
 
 		strategy.OnConnectorOrderReceived(sub1, order);
@@ -3620,7 +3810,7 @@ public class StrategyDecomposedTests : BaseTestClass
 		var sub = new Subscription(DataType.Transactions);
 		strategy.Subscriptions.Subscribe(sub);
 
-		var order = CreateNewFeatureOrder(security, portfolio, Sides.Buy, 100m, 10m, txId: 1);
+		var order = CreateNewFeatureOrder(strategy, security, portfolio, Sides.Buy, 100m, 10m, txId: 1);
 		order.Balance = order.Volume;
 
 		strategy.OnConnectorOrderReceived(sub, order);
@@ -3662,7 +3852,7 @@ public class StrategyDecomposedTests : BaseTestClass
 		var sub = new Subscription(DataType.Transactions);
 		strategy.Subscriptions.Subscribe(sub);
 
-		var order = CreateNewFeatureOrder(security, portfolio, Sides.Buy, 100m, 10m, txId: 1);
+		var order = CreateNewFeatureOrder(strategy, security, portfolio, Sides.Buy, 100m, 10m, txId: 1);
 		order.Balance = order.Volume;
 
 		strategy.OnConnectorOrderReceived(sub, order);
@@ -3704,7 +3894,7 @@ public class StrategyDecomposedTests : BaseTestClass
 		await MarkStartedAsync(strategy, CancellationToken);
 		AreEqual(LogLevels.Info, strategy.ErrorState, "A started strategy reports Info before any traffic");
 
-		var order = CreateNewFeatureOrder(security, portfolio, Sides.Buy, 100m, 10m, txId: 1);
+		var order = CreateNewFeatureOrder(strategy, security, portfolio, Sides.Buy, 100m, 10m, txId: 1);
 		order.Balance = order.Volume;
 
 		strategy.OnConnectorOrderReceived(sub, order);
