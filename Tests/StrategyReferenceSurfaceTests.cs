@@ -22,7 +22,7 @@ using StockSharp.Algo.Slippage;
 /// be consciously revisited.
 /// </summary>
 [TestClass]
-[DoNotParallelize] // full backtest per method: needs full CPU to stay within watchdogs
+[DoNotParallelize] // The test cases share the result of one deterministic backtest.
 public class StrategyReferenceSurfaceTests : BaseTestClass
 {
 	private const int _longLen = 80;
@@ -157,39 +157,33 @@ public class StrategyReferenceSurfaceTests : BaseTestClass
 		(Ev.OrderBookDrawingOrderFail, "presentation surface: no chart is attached"),
 	];
 
-	private static void AssertAllEventsFire(EventCounter counter, string side)
+	private static string CheckAllEventsFire(EventCounter counter, string side)
 	{
 		var failures = _mustFire
 			.Where(name => counter.Count(name) == 0)
 			.Select(name => $"Event '{name}' never fired - {side} does not deliver it in this scenario")
 			.ToList();
 
-		if (failures.Count > 0)
-		{
-			Fail(
-				$"{side} surface incomplete: {failures.Count} expected event(s) never fired.{Environment.NewLine}" +
-				failures.JoinNL() + Environment.NewLine +
-				$"All counts: {counter.Dump()}");
-		}
+		return failures.Count == 0 ? null :
+			$"{side} surface incomplete: {failures.Count} expected event(s) never fired.\n" +
+			failures.JoinNL() + "\n" +
+			$"All counts: {counter.Dump()}";
 	}
 
-	private static void AssertSilentEventsStaySilent(EventCounter counter, string side)
+	private static string CheckSilentEventsStaySilent(EventCounter counter, string side)
 	{
 		var failures = _mustStaySilent
 			.Where(e => counter.Count(e.name) > 0)
 			.Select(e => $"Event '{e.name}' fired {counter.Count(e.name)} time(s) on {side} but was expected silent ({e.reason})")
 			.ToList();
 
-		if (failures.Count > 0)
-		{
-			Fail(
-				$"Driveability expectations violated on {side}: {failures.Count} event(s) fired unexpectedly.{Environment.NewLine}" +
-				failures.JoinNL() + Environment.NewLine +
-				$"All counts: {counter.Dump()}");
-		}
+		return failures.Count == 0 ? null :
+			$"Driveability expectations violated on {side}: {failures.Count} event(s) fired unexpectedly.\n" +
+			failures.JoinNL() + "\n" +
+			$"All counts: {counter.Dump()}";
 	}
 
-	private static void AssertPropertiesCarryData(
+	private static string CheckPropertiesCarryData(
 		string side, ProcessStates state, decimal maxAbsPosition, bool hasOrders, bool hasTrades,
 		decimal pnl, decimal? commission, decimal? slippage, TimeSpan? latency, bool hasPositions, bool hasStatistics)
 	{
@@ -212,19 +206,13 @@ public class StrategyReferenceSurfaceTests : BaseTestClass
 		Check(hasPositions, "Positions collection is empty");
 		Check(hasStatistics, "no statistic parameter carries a value");
 
-		if (failures.Count > 0)
-		{
-			Fail(
-				$"{side} properties carry no data: {failures.Count} violation(s).{Environment.NewLine}" +
-				failures.JoinNL());
-		}
+		return failures.Count == 0 ? null :
+			$"{side} properties carry no data: {failures.Count} violation(s).\n" +
+			failures.JoinNL();
 	}
 
-	private static void AssertEntitiesFullyPopulated(string side, Order[] orders, MyTrade[] trades)
+	private static string CheckEntitiesFullyPopulated(string side, Order[] orders, MyTrade[] trades)
 	{
-		IsTrue(orders.Length >= 10, $"{side} produced only {orders.Length} orders - scenario too thin");
-		IsTrue(trades.Length >= 4, $"{side} produced only {trades.Length} trades - scenario too thin");
-
 		var failures = new List<string>();
 
 		void Check(bool ok, string what)
@@ -232,6 +220,9 @@ public class StrategyReferenceSurfaceTests : BaseTestClass
 			if (!ok)
 				failures.Add(what);
 		}
+
+		Check(orders.Length >= 10, $"{side} produced only {orders.Length} orders - scenario too thin");
+		Check(trades.Length >= 4, $"{side} produced only {trades.Length} trades - scenario too thin");
 
 		for (var i = 0; i < orders.Length; i++)
 		{
@@ -265,12 +256,9 @@ public class StrategyReferenceSurfaceTests : BaseTestClass
 		Check(trades.Any(t => t.PnL is not null), "no trade carries PnL - realized PnL never attributed to a trade");
 		Check(trades.Any(t => t.Slippage is not null), "no trade carries Slippage - slippage manager never stamped a trade");
 
-		if (failures.Count > 0)
-		{
-			Fail(
-				$"{side} entities are not fully populated: {failures.Count} violation(s).{Environment.NewLine}" +
-				failures.JoinNL());
-		}
+		return failures.Count == 0 ? null :
+			$"{side} entities are not fully populated: {failures.Count} violation(s).\n" +
+			failures.JoinNL();
 	}
 
 	private static string Fmt(decimal? value)
@@ -678,47 +666,60 @@ public class StrategyReferenceSurfaceTests : BaseTestClass
 
 	#region Surface checks
 
+	private sealed record SurfaceReport(string EventsError, string SilentEventsError, string PropertiesError, string EntitiesError);
+
+	private static Task<SurfaceReport> _report;
+
+	[ClassCleanup]
+	public static void CleanupReport() => _report = null;
+
+	private Task<SurfaceReport> RunOnceAsync() => _report ??= CreateReportAsync();
+
+	private async Task<SurfaceReport> CreateReportAsync()
+	{
+		var (strategy, counter) = await RunDecomposed();
+		using (strategy)
+		{
+			var silent = CheckSilentEventsStaySilent(counter, "decomposed");
+			var properties = CheckPropertiesCarryData(
+				"decomposed", strategy.ProcessState, strategy.MaxAbsPosition,
+				strategy.Orders.Any(), strategy.Trades.MyTrades.Any(),
+				strategy.PnLManager.GetPnL(), strategy.Commission, strategy.Slippage, strategy.Latency,
+				strategy.PositionsList.Any(), strategy.StatisticManager.Parameters.Any(p => p.Value is not null));
+			var entities = CheckEntitiesFullyPopulated("decomposed", [.. strategy.Orders], [.. strategy.Trades.MyTrades]);
+
+			strategy.Reset();
+			var events = CheckAllEventsFire(counter, "decomposed");
+
+			return new(events, silent, properties, entities);
+		}
+	}
+
+	private static void AssertNoFailure(string failure)
+	{
+		if (failure is not null)
+			Fail(failure);
+	}
+
 	[TestMethod]
 	[Timeout(300_000, CooperativeCancellation = true)]
 	public async Task DecomposedSurface_AllEventsFire()
-	{
-		var (strategy, counter) = await RunDecomposed();
-
-		strategy.Reset();
-
-		AssertAllEventsFire(counter, "decomposed");
-	}
+		=> AssertNoFailure((await RunOnceAsync()).EventsError);
 
 	[TestMethod]
 	[Timeout(300_000, CooperativeCancellation = true)]
 	public async Task DecomposedSurface_UndrivableEventsStaySilent()
-	{
-		var (_, counter) = await RunDecomposed();
-
-		AssertSilentEventsStaySilent(counter, "decomposed");
-	}
+		=> AssertNoFailure((await RunOnceAsync()).SilentEventsError);
 
 	[TestMethod]
 	[Timeout(300_000, CooperativeCancellation = true)]
 	public async Task DecomposedSurface_PropertiesCarryData()
-	{
-		var (strategy, _) = await RunDecomposed();
-
-		AssertPropertiesCarryData(
-			"decomposed", strategy.ProcessState, strategy.MaxAbsPosition,
-			strategy.Orders.Any(), strategy.Trades.MyTrades.Any(),
-			strategy.PnLManager.GetPnL(), strategy.Commission, strategy.Slippage, strategy.Latency,
-			strategy.PositionsList.Any(), strategy.StatisticManager.Parameters.Any(p => p.Value is not null));
-	}
+		=> AssertNoFailure((await RunOnceAsync()).PropertiesError);
 
 	[TestMethod]
 	[Timeout(300_000, CooperativeCancellation = true)]
 	public async Task DecomposedSurface_EntitiesFullyPopulated()
-	{
-		var (strategy, _) = await RunDecomposed();
-
-		AssertEntitiesFullyPopulated("decomposed", [.. strategy.Orders], [.. strategy.Trades.MyTrades]);
-	}
+		=> AssertNoFailure((await RunOnceAsync()).EntitiesError);
 
 	#endregion
 }
