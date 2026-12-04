@@ -3635,6 +3635,42 @@ public class DiagramStrategyRoundTripTests : BaseTestClass
 		public override string IconName { get; } = "Pi";
 	}
 
+	[TestMethod]
+	public async Task AnElementFailureIsReportedByTheRunningStrategyWithoutADebugger()
+	{
+		var graph = new Graph();
+		var emitter = new SourceDiagramElement();
+		var source = graph.Add(emitter);
+		var upstream = graph.Add(new RelayDiagramElement());
+		var failing = new FailingDiagramElement { Name = "Failing leaf" };
+		var sink = graph.Add(failing);
+		graph.Link(source, SocketId(StaticSocketIds.Output), upstream, SocketId(StaticSocketIds.Input));
+		graph.Link(upstream, SocketId(StaticSocketIds.Output), sink, SocketId(StaticSocketIds.Input));
+
+		var strategy = graph.Strategy;
+		var connector = new Mock<IConnector>();
+		connector.Setup(c => c.TransactionIdGenerator).Returns(new IncrementalIdGenerator());
+		connector.Setup(c => c.SendOutMessageAsync(It.IsAny<Message>(), It.IsAny<CancellationToken>()))
+			.Returns((Message message, CancellationToken token) => strategy.OnNewMessage(message, token));
+		strategy.Connector = connector.Object;
+		strategy.Security = Helper.CreateSecurity();
+		strategy.Portfolio = Helper.CreatePortfolio();
+		var errors = new List<Exception>();
+		strategy.Error += (_, error) => errors.Add(error);
+
+		await strategy.StartAsync(CancellationToken);
+		AreEqual(ProcessStates.Started, strategy.ProcessState);
+		var original = ThrowsExactly<InvalidOperationException>(() => emitter.Emit(_time, 1m));
+		AreEqual(FailingDiagramElement.ErrorMessage, original.Message);
+		AreEqual(1, errors.Count);
+		IsTrue(strategy.LastError.Message.Contains(failing.Name));
+		AreEqual(original, strategy.LastError.InnerException);
+		AreEqual(failing, graph.Composition.LastErrorElement);
+		await strategy.OnNewMessage(new TimeMessage { ServerTime = _time }, CancellationToken);
+		AreEqual(ProcessStates.Started, strategy.ProcessState);
+		await strategy.StopAsync(CancellationToken);
+	}
+
 	private sealed class DebugRun
 	{
 		public SourceDiagramElement Source { get; set; }

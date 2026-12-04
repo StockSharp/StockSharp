@@ -55,6 +55,10 @@ public class DiagramStrategy : Strategy, INotifyPropertiesChanged
 	internal void RequestStopByElement(Exception error)
 		=> RequestStop(error);
 
+	// A failed input is reported without changing the strategy's normal error and stop policy.
+	internal void ReportElementError(Exception error)
+		=> OnError(error);
+
 	private readonly StrategyParam<int> _overflowLimit;
 
 	/// <summary>

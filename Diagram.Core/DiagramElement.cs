@@ -886,7 +886,8 @@ public abstract class DiagramElement : BaseLogReceiver, INotifyPropertyChanging,
 		}
 		catch (Exception excp)
 		{
-			SaveErrorInfo(excp);
+			if (SaveErrorInfo(excp) && Strategy is { ProcessState: ProcessStates.Started } strategy)
+				strategy.ReportElementError(new InvalidOperationException($"{Name}: {excp.Message}", excp));
 			throw;
 		}
 		finally
@@ -895,7 +896,7 @@ public abstract class DiagramElement : BaseLogReceiver, INotifyPropertyChanging,
 		}
 	}
 
-	private void SaveErrorInfo(Exception excp, bool waitDebugger = true)
+	private bool SaveErrorInfo(Exception excp, bool waitDebugger = true)
 	{
 		if (excp is null)
 			throw new ArgumentNullException(nameof(excp));
@@ -903,13 +904,21 @@ public abstract class DiagramElement : BaseLogReceiver, INotifyPropertyChanging,
 		if (waitDebugger)
 			DebuggerSyncObject?.TryWaitOnError(this, excp);
 
-		// в Runner дебаггер не установлен (решил и не устанавливать ради производительности)
-		// поэтому сделал отдельные свойства
-		if (ParentComposition is not null && ParentComposition.LastError is null)
+		var root = Strategy?.Composition;
+		var isFirstError = false;
+
+		// Preserve the original failing element through nested compositions and through the
+		// processing calls that rethrow its exception.
+		for (var composition = ParentComposition; composition is not null && composition.LastError is null; composition = composition.ParentComposition)
 		{
-			ParentComposition.LastError = excp;
-			ParentComposition.LastErrorElement = this;
+			composition.LastError = excp;
+			composition.LastErrorElement = this;
+
+			if (composition == root)
+				isFirstError = true;
 		}
+
+		return isFirstError;
 	}
 
 	/// <summary>
