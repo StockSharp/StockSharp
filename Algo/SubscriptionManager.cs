@@ -229,11 +229,8 @@ public sealed class SubscriptionManager(ILogReceiver logReceiver, IdGenerator tr
 
 		Message[] extraOut = [];
 
-		if (message.Type == MessageTypes.ConnectionRestored)
+		if (message is ConnectionRestoredMessage { IsResetState: true } or ConnectMessage { IsResetState: true, Error: null })
 		{
-			if (!((ConnectionRestoredMessage)message).IsResetState)
-				return (message, []);
-
 			Message suspended = null;
 
 			_state.ClearReplaceIds();

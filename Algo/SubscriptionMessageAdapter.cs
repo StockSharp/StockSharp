@@ -63,8 +63,7 @@ public class SubscriptionMessageAdapter : MessageAdapterWrapper
 	protected override async ValueTask OnInnerAdapterNewOutMessageAsync(Message message, CancellationToken cancellationToken)
 	{
 		if (!IsRestoreSubscriptionOnErrorReconnect &&
-			message is ConnectionRestoredMessage restoredMsg &&
-			restoredMsg.IsResetState)
+			message is (ConnectionRestoredMessage { IsResetState: true } or ConnectMessage { IsResetState: true, Error: null }))
 		{
 			await base.OnInnerAdapterNewOutMessageAsync(message, cancellationToken);
 			return;

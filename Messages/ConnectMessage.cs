@@ -34,6 +34,12 @@ public class ConnectMessage : BaseConnectionMessage, IServerTimeMessage
 	public string Language { get; set; }
 
 	/// <summary>
+	/// Whether the successful connection replaced a previously established session and its subscription state.
+	/// </summary>
+	[DataMember]
+	public bool IsResetState { get; set; }
+
+	/// <summary>
 	/// Create a copy of <see cref="ConnectMessage"/>.
 	/// </summary>
 	/// <returns>Copy.</returns>
@@ -44,6 +50,7 @@ public class ConnectMessage : BaseConnectionMessage, IServerTimeMessage
 			ClientVersion = ClientVersion,
 			SessionId = SessionId,
 			Language = Language,
+			IsResetState = IsResetState,
 		};
 
 		CopyTo(clone);

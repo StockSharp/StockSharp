@@ -67,7 +67,9 @@ public class SubscriptionMessageAdapterTests : BaseTestClass
 	}
 
 	[TestMethod]
-	public async Task ConnectionRestored_WhenRestoreDisabled_ShouldNotRemap()
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task ConnectionRestored_WhenRestoreDisabled_ShouldNotRemap(bool visibleConnect)
 	{
 		var inner = new RecordingMessageAdapter();
 
@@ -88,9 +90,50 @@ public class SubscriptionMessageAdapterTests : BaseTestClass
 		}, CancellationToken);
 
 		await inner.SendOutMessageAsync(new SubscriptionResponseMessage { OriginalTransactionId = 100 }, CancellationToken);
-		await inner.SendOutMessageAsync(new ConnectionRestoredMessage { IsResetState = true }, CancellationToken);
+		Message restored = visibleConnect
+			? new ConnectMessage { IsResetState = true }
+			: new ConnectionRestoredMessage { IsResetState = true };
+		await inner.SendOutMessageAsync(restored, CancellationToken);
 
 		output.OfType<ProcessSuspendedMessage>().Count().AssertEqual(0);
+	}
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task AReconnectionRestoresSubscriptionsRegardlessOfErrorReporting(bool suppressErrors)
+	{
+		var inner = new RecordingMessageAdapter();
+		var state = new HeartbeatManagerState
+		{
+			CurrentState = ConnectionStates.Connected,
+			PreviousState = ConnectionStates.Connected,
+			IsFirstTimeConnect = false,
+		};
+		using var heartbeat = new HeartbeatMessageAdapter(inner, state) { SuppressReconnectingErrors = suppressErrors };
+		using var subscriptions = new SubscriptionMessageAdapter(heartbeat) { IsRestoreSubscriptionOnErrorReconnect = true };
+		using var pipeline = new LoopBackMessageAdapter(subscriptions);
+		var security = Helper.CreateSecurityId();
+		await pipeline.SendInMessageAsync(new MarketDataMessage
+		{
+			TransactionId = 100,
+			IsSubscribe = true,
+			SecurityId = security,
+			DataType2 = DataType.Level1,
+		}, CancellationToken);
+		await inner.SendOutMessageAsync(new SubscriptionResponseMessage { OriginalTransactionId = 100 }, CancellationToken);
+		await inner.SendOutMessageAsync(new SubscriptionOnlineMessage { OriginalTransactionId = 100 }, CancellationToken);
+
+		state.CurrentState = ConnectionStates.Connecting;
+		state.PreviousState = ConnectionStates.Reconnecting;
+		await inner.SendOutMessageAsync(new ConnectMessage(), CancellationToken);
+
+		var requests = inner.InMessages.OfType<MarketDataMessage>().ToArray();
+		AreEqual(2, requests.Length);
+		AreEqual(security, requests[1].SecurityId);
+		AreEqual(DataType.Level1, requests[1].DataType2);
+		IsTrue(requests[1].IsSubscribe);
+		AreNotEqual(requests[0].TransactionId, requests[1].TransactionId);
 	}
 
 	#region End-to-end with real manager

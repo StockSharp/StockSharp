@@ -5,10 +5,6 @@
 /// </summary>
 public class HeartbeatMessageAdapter : MessageAdapterWrapper
 {
-	private class RestoredConnectMessage : ConnectMessage
-	{
-	}
-
 	private class ReconnectMessage : Message
 	{
 		public ReconnectMessage()
@@ -114,7 +110,7 @@ public class HeartbeatMessageAdapter : MessageAdapterWrapper
 					if (SuppressReconnectingErrors)
 						await RaiseNewOutMessageAsync(new ConnectionRestoredMessage { IsResetState = true, Adapter = message.Adapter }, cancellationToken);
 					else
-						await RaiseNewOutMessageAsync(new RestoredConnectMessage { Adapter = message.Adapter }, cancellationToken);
+						await RaiseNewOutMessageAsync(new ConnectMessage { IsResetState = true, Adapter = message.Adapter }, cancellationToken);
 				}
 				else
 				{
