@@ -262,18 +262,18 @@ public partial class MainWindow : Window
 		{
 			await StopSessionAsync();
 		}
-		catch
+		catch (Exception error)
 		{
+			SampleShutdown.Report(error);
 		}
 		finally
 		{
 			Closing -= OnClosing;
-			_uiEvents.Dispose();
-			_logManager.Dispose();
-			if (Monitor is IDisposable disposable)
-				disposable.Dispose();
-			_lifetimeCancellation.Dispose();
-			_sessionGate.Dispose();
+			SampleShutdown.Dispose(_uiEvents);
+			SampleShutdown.Dispose(Monitor);
+			SampleShutdown.Dispose(_lifetimeCancellation);
+			SampleShutdown.Dispose(_sessionGate);
+			SampleShutdown.Dispose(_logManager);
 			_closeApproved = true;
 			Close();
 		}

@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
+using Ecng.Common;
 using Ecng.ComponentModel;
 using Ecng.Logging;
 
@@ -119,8 +120,7 @@ internal sealed class HistoryIndexSession : IAsyncDisposable
 		{
 			connector?.Dispose();
 			storageRegistry?.Dispose();
-			if (indexSecurity is IDisposable disposable)
-				disposable.Dispose();
+			indexSecurity.DoDispose();
 			throw;
 		}
 	}

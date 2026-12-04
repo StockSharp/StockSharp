@@ -339,9 +339,9 @@ public partial class MainWindow : Window
 		{
 			_logManager.Sources.Remove(source);
 		}
-		catch
+		catch (Exception error)
 		{
-			// Source removal must never skip owned session cleanup.
+			SampleShutdown.Report(error);
 		}
 	}
 
@@ -371,47 +371,25 @@ public partial class MainWindow : Window
 		{
 			await StopSessionAsync();
 		}
-		catch
+		catch (Exception error)
 		{
-			// Continue closing after every owned dependency had a disposal attempt.
+			SampleShutdown.Report(error);
 		}
 		finally
 		{
 			Closing -= OnClosing;
-			_uiEvents.Dispose();
-			try
-			{
-				_logManager.Dispose();
-			}
-			catch
-			{
-				// Continue the deterministic UI cleanup below.
-			}
-			finally
-			{
-				DisposeControl(_marketDepth);
-				DisposeControl(_orderGrid);
-				DisposeControl(_myTradeGrid);
-				DisposeControl(_statisticGrid);
-				DisposeControl(_monitor);
-				_lifetimeCancellation.Dispose();
-				_sessionGate.Dispose();
-				_closeApproved = true;
-				Close();
-			}
+			SampleShutdown.Dispose(_uiEvents);
+			SampleShutdown.Dispose(_marketDepth);
+			SampleShutdown.Dispose(_orderGrid);
+			SampleShutdown.Dispose(_myTradeGrid);
+			SampleShutdown.Dispose(_statisticGrid);
+			SampleShutdown.Dispose(_monitor);
+			SampleShutdown.Dispose(_lifetimeCancellation);
+			SampleShutdown.Dispose(_sessionGate);
+			SampleShutdown.Dispose(_logManager);
+			_closeApproved = true;
+			Close();
 		}
 	}
 
-	private static void DisposeControl(object control)
-	{
-		try
-		{
-			if (control is IDisposable disposable)
-				disposable.Dispose();
-		}
-		catch
-		{
-			// Window shutdown must continue so every remaining control is released.
-		}
-	}
 }

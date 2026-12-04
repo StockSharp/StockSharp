@@ -308,29 +308,25 @@ public partial class MainWindow : Window
 		{
 			await StopSessionAsync();
 		}
-		catch
+		catch (Exception error)
 		{
+			SampleShutdown.Report(error);
 		}
 		finally
 		{
 			Closing -= OnClosing;
-			_uiEvents.Dispose();
-			_logManager.Dispose();
-			DisposeControl(MarketDepth);
-			DisposeControl(OrderGrid);
-			DisposeControl(MyTradeGrid);
-			DisposeControl(StatisticGrid);
-			DisposeControl(Monitor);
-			_lifetimeCancellation.Dispose();
-			_sessionGate.Dispose();
+			SampleShutdown.Dispose(_uiEvents);
+			SampleShutdown.Dispose(MarketDepth);
+			SampleShutdown.Dispose(OrderGrid);
+			SampleShutdown.Dispose(MyTradeGrid);
+			SampleShutdown.Dispose(StatisticGrid);
+			SampleShutdown.Dispose(Monitor);
+			SampleShutdown.Dispose(_lifetimeCancellation);
+			SampleShutdown.Dispose(_sessionGate);
+			SampleShutdown.Dispose(_logManager);
 			_closeApproved = true;
 			Close();
 		}
 	}
 
-	private static void DisposeControl(object control)
-	{
-		if (control is IDisposable disposable)
-			disposable.Dispose();
-	}
 }

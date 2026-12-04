@@ -827,7 +827,7 @@ public partial class MainWindow : Window
 		_isClosing = true;
 		_lifetimeCancellation.Cancel();
 		_refreshTimer.Stop();
-		_timerEvents.Dispose();
+		SampleShutdown.Dispose(_timerEvents);
 		_startButton.IsEnabled = false;
 
 		try
@@ -860,24 +860,24 @@ public partial class MainWindow : Window
 		{
 			Closing -= OnClosing;
 			Opened -= OnOpened;
-			_connectorEvents.Dispose();
+			SampleShutdown.Dispose(_connectorEvents);
 			UnsubscribeMarketData();
-			_uiEvents.Dispose();
+			SampleShutdown.Dispose(_uiEvents);
 			TryRemoveLogSource(Connector);
-			TryDispose(_assetCombo);
-			TryDispose(_optionCombo);
-			TryDispose(_portfolioEditor);
-			TryDispose(_positionChart);
-			TryDispose(_desk);
-			TryDispose(_smileChart);
-			TryDispose(_orderGrid);
-			TryDispose(_myTradeGrid);
-			TryDispose(_portfolioGrid);
-			TryDispose(_logManager);
-			TryDispose(_monitor);
-			TryDispose(_context);
-			TryDispose(_lifetimeCancellation);
-			TryDispose(_strategyGate);
+			SampleShutdown.Dispose(_assetCombo);
+			SampleShutdown.Dispose(_optionCombo);
+			SampleShutdown.Dispose(_portfolioEditor);
+			SampleShutdown.Dispose(_positionChart);
+			SampleShutdown.Dispose(_desk);
+			SampleShutdown.Dispose(_smileChart);
+			SampleShutdown.Dispose(_orderGrid);
+			SampleShutdown.Dispose(_myTradeGrid);
+			SampleShutdown.Dispose(_portfolioGrid);
+			SampleShutdown.Dispose(_monitor);
+			await SampleShutdown.DisposeAsync(_context);
+			SampleShutdown.Dispose(_lifetimeCancellation);
+			SampleShutdown.Dispose(_strategyGate);
+			SampleShutdown.Dispose(_logManager);
 			_closeApproved = true;
 			Close();
 		}
@@ -889,20 +889,10 @@ public partial class MainWindow : Window
 		{
 			_logManager.Sources.Remove(source);
 		}
-		catch
+		catch (Exception error)
 		{
+			SampleShutdown.Report(error);
 		}
 	}
 
-	private static void TryDispose(object value)
-	{
-		try
-		{
-			if (value is IDisposable disposable)
-				disposable.Dispose();
-		}
-		catch
-		{
-		}
-	}
 }

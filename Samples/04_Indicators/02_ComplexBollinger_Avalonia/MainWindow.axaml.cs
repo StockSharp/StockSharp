@@ -115,9 +115,9 @@ public partial class MainWindow : Window
 					() => Title = $"Complex Bollinger Bands - {error.Message}",
 					DispatcherPriority.Background);
 			}
-			catch
+			catch (Exception displayError)
 			{
-				// The UI dispatcher can already be shutting down while the load is unwinding.
+				SampleShutdown.Report(new AggregateException(error, displayError));
 			}
 		}
 	}
@@ -147,7 +147,7 @@ public partial class MainWindow : Window
 		{
 			Opened -= OnOpened;
 			Closing -= OnClosing;
-			_loadCancellation.Dispose();
+			SampleShutdown.Dispose(_loadCancellation);
 			_closeApproved = true;
 			Close();
 		}

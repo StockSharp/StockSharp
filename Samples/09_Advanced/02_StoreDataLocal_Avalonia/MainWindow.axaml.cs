@@ -62,32 +62,17 @@ public partial class MainWindow : Window
 		// the opening has to be over before what it opens is released; its failure is reported by the opening itself
 		await Task.WhenAny(_opening);
 
-		Opened -= OnOpened;
-		TryDispose(_workspace);
-		await TryDisposeAsync(_runtime);
-		_closeApproved = true;
-		Close();
-	}
-
-	private static void TryDispose(IDisposable disposable)
-	{
 		try
 		{
-			disposable?.Dispose();
+			Opened -= OnOpened;
+			SampleShutdown.Dispose(_workspace);
+			await SampleShutdown.DisposeAsync(_runtime);
 		}
-		catch
+		finally
 		{
+			_closeApproved = true;
+			Close();
 		}
 	}
 
-	private static async ValueTask TryDisposeAsync(IAsyncDisposable disposable)
-	{
-		try
-		{
-			await disposable.DisposeAsync();
-		}
-		catch
-		{
-		}
-	}
 }

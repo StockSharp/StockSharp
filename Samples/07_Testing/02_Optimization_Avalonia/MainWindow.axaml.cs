@@ -142,8 +142,7 @@ public partial class MainWindow : Window
 				_generation++;
 				_runEvents?.Dispose();
 				_runEvents = null;
-				if (createdRun is not null)
-					await createdRun.DisposeAsync();
+				await createdRun.DoDisposeAsync();
 				createdCancellation?.Dispose();
 				SetRunningState(false, "Ready");
 			}
@@ -365,19 +364,20 @@ public partial class MainWindow : Window
 			{
 				await _runTask;
 			}
-			catch
+			catch (Exception error)
 			{
+				if (error is not OperationCanceledException)
+					SampleShutdown.Report(error);
 			}
 
 			await _runGate.WaitAsync();
 			try
 			{
-				if (_run is not null)
-					await _run.DisposeAsync();
+				await _run.DoDisposeAsync();
 				_run = null;
-				_runEvents?.Dispose();
+				SampleShutdown.Dispose(_runEvents);
 				_runEvents = null;
-				_runCancellation?.Dispose();
+				SampleShutdown.Dispose(_runCancellation);
 				_runCancellation = null;
 			}
 			finally
@@ -389,9 +389,9 @@ public partial class MainWindow : Window
 		{
 			Closing -= OnClosing;
 			Statistics.Dispose();
-			_uiEvents.Dispose();
-			_lifetimeCancellation.Dispose();
-			_runGate.Dispose();
+			SampleShutdown.Dispose(_uiEvents);
+			SampleShutdown.Dispose(_lifetimeCancellation);
+			SampleShutdown.Dispose(_runGate);
 			_closeApproved = true;
 			Close();
 		}

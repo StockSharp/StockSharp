@@ -347,8 +347,8 @@ public partial class MainWindow : Window
 		finally
 		{
 			Opened -= OnOpened;
-			_connectorEvents.Dispose();
-			_toolWindowEvents.Dispose();
+			SampleShutdown.Dispose(_connectorEvents);
+			SampleShutdown.Dispose(_toolWindowEvents);
 
 			foreach (var window in _toolWindows)
 			{
@@ -356,23 +356,24 @@ public partial class MainWindow : Window
 				{
 					window.Close();
 				}
-				catch
+				catch (Exception error)
 				{
+					SampleShutdown.Report(error);
 				}
 			}
 
-			TryDispose(_securitiesWindow);
-			TryDispose(_ordersWindow);
-			TryDispose(_portfoliosWindow);
-			TryDispose(_myTradesWindow);
-			TryDispose(_strategiesWindow);
-			_uiEvents.Dispose();
+			SampleShutdown.Dispose(_securitiesWindow);
+			SampleShutdown.Dispose(_ordersWindow);
+			SampleShutdown.Dispose(_portfoliosWindow);
+			SampleShutdown.Dispose(_myTradesWindow);
+			SampleShutdown.Dispose(_strategiesWindow);
+			SampleShutdown.Dispose(_uiEvents);
 			TryRemoveLogSource(Connector);
-			TryDispose(_logManager);
-			TryDispose(_monitor);
-			await TryDisposeAsync(_runtime);
-			TryDispose(_lifetimeCancellation);
+			SampleShutdown.Dispose(_monitor);
+			await SampleShutdown.DisposeAsync(_runtime);
+			SampleShutdown.Dispose(_lifetimeCancellation);
 			Closing -= OnClosing;
+			SampleShutdown.Dispose(_logManager);
 			_closeApproved = true;
 			Close();
 		}
@@ -384,31 +385,10 @@ public partial class MainWindow : Window
 		{
 			_logManager.Sources.Remove(source);
 		}
-		catch
+		catch (Exception error)
 		{
+			SampleShutdown.Report(error);
 		}
 	}
 
-	private static void TryDispose(object value)
-	{
-		try
-		{
-			if (value is IDisposable disposable)
-				disposable.Dispose();
-		}
-		catch
-		{
-		}
-	}
-
-	private static async ValueTask TryDisposeAsync(IAsyncDisposable value)
-	{
-		try
-		{
-			await value.DisposeAsync();
-		}
-		catch
-		{
-		}
-	}
 }

@@ -630,9 +630,9 @@ public partial class MainWindow : Window
 		{
 			_logManager.Sources.Remove(source);
 		}
-		catch
+		catch (Exception error)
 		{
-			// Session disposal remains authoritative even if a listener rejects source removal.
+			SampleShutdown.Report(error);
 		}
 	}
 
@@ -680,48 +680,29 @@ public partial class MainWindow : Window
 		{
 			await StopSessionAsync();
 		}
-		catch
+		catch (Exception error)
 		{
-			// Continue the close handshake after every owned dependency had a disposal attempt.
+			SampleShutdown.Report(error);
 		}
 		finally
 		{
 			Closing -= OnClosing;
-			_uiEvents.Dispose();
-			try
-			{
-				_logManager.Dispose();
-			}
-			catch
-			{
-				// Continue releasing UI controls.
-			}
+			SampleShutdown.Dispose(_uiEvents);
 
 			foreach (var presentation in _presentations)
 			{
-				DisposeControl(presentation.Chart);
-				DisposeControl(presentation.Equity);
-				DisposeControl(presentation.Statistics);
-				DisposeControl(presentation.Position);
+				SampleShutdown.Dispose(presentation.Chart);
+				SampleShutdown.Dispose(presentation.Equity);
+				SampleShutdown.Dispose(presentation.Statistics);
+				SampleShutdown.Dispose(presentation.Position);
 			}
 
-			_lifetimeCancellation.Dispose();
-			_sessionGate.Dispose();
+			SampleShutdown.Dispose(_lifetimeCancellation);
+			SampleShutdown.Dispose(_sessionGate);
+			SampleShutdown.Dispose(_logManager);
 			_closeApproved = true;
 			Close();
 		}
 	}
 
-	private static void DisposeControl(object control)
-	{
-		try
-		{
-			if (control is IDisposable disposable)
-				disposable.Dispose();
-		}
-		catch
-		{
-			// A single control must not prevent the rest of the window from closing.
-		}
-	}
 }

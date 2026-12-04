@@ -381,8 +381,7 @@ internal sealed class OptimizationRun : IAsyncDisposable
 		{
 			var connector = strategy.Connector;
 			strategy.Dispose();
-			if (connector is IDisposable disposable)
-				disposable.Dispose();
+			connector.DoDispose();
 		}
 	}
 

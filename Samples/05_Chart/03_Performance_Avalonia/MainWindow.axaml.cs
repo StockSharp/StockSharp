@@ -141,8 +141,10 @@ public partial class MainWindow : Window
 		{
 			await previousTask.ConfigureAwait(false);
 		}
-		catch
+		catch (Exception error)
 		{
+			if (error is not OperationCanceledException)
+				SampleShutdown.Report(error);
 		}
 		finally
 		{
@@ -380,8 +382,9 @@ public partial class MainWindow : Window
 				StatusText.Text = $"History load failed: {message}";
 			}, DispatcherPriority.Background);
 		}
-		catch
+		catch (Exception error)
 		{
+			SampleShutdown.Report(error);
 		}
 	}
 
@@ -413,8 +416,10 @@ public partial class MainWindow : Window
 		{
 			await _loadTask;
 		}
-		catch
+		catch (Exception error)
 		{
+			if (error is not OperationCanceledException)
+				SampleShutdown.Report(error);
 		}
 		finally
 		{
@@ -423,7 +428,7 @@ public partial class MainWindow : Window
 			PointerWheelChanged -= OnPointerWheelChanged;
 			PointerPressed -= OnPointerPressed;
 			Closing -= OnClosing;
-			_loadCancellation.Dispose();
+			SampleShutdown.Dispose(_loadCancellation);
 			_closeApproved = true;
 			Close();
 		}

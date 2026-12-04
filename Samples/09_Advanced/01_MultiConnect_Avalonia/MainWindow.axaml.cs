@@ -45,18 +45,8 @@ public partial class MainWindow : Window
 		_disposed = true;
 		Opened -= OnOpened;
 		Closed -= OnClosed;
-		TryDispose(_workspace);
-		TryDispose(_context);
+		SampleShutdown.Dispose(_workspace);
+		SampleShutdown.Dispose(_context);
 	}
 
-	private static void TryDispose(IDisposable disposable)
-	{
-		try
-		{
-			disposable?.Dispose();
-		}
-		catch
-		{
-		}
-	}
 }

@@ -488,8 +488,7 @@ internal partial class AdvancedConnectorWorkspace : UserControl, IDisposable
 	{
 		try
 		{
-			if (value is IDisposable disposable)
-				disposable.Dispose();
+			value.DoDispose();
 		}
 		catch
 		{

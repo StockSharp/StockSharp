@@ -359,8 +359,9 @@ public partial class MainWindow : Window
 		{
 			_logManager.Sources.Remove(source);
 		}
-		catch
+		catch (Exception error)
 		{
+			SampleShutdown.Report(error);
 		}
 	}
 
@@ -390,42 +391,32 @@ public partial class MainWindow : Window
 		{
 			await StopStrategyAsync();
 		}
-		catch
+		catch (Exception error)
 		{
+			SampleShutdown.Report(error);
 		}
 		finally
 		{
 			Closing -= OnClosing;
 			Opened -= OnOpened;
-			_connectorEvents.Dispose();
-			_uiEvents.Dispose();
+			SampleShutdown.Dispose(_connectorEvents);
+			SampleShutdown.Dispose(_uiEvents);
 			TryRemoveLogSource(_context.Connector);
-			TryDispose(_futureSecurity);
-			TryDispose(_stockSecurity);
-			TryDispose(_futurePortfolio);
-			TryDispose(_stockPortfolio);
-			TryDispose(_orderGrid);
-			TryDispose(_myTradeGrid);
-			TryDispose(_portfolioGrid);
-			TryDispose(_monitor);
-			TryDispose(_logManager);
-			TryDispose(_context);
-			TryDispose(_lifetimeCancellation);
-			TryDispose(_strategyGate);
+			SampleShutdown.Dispose(_futureSecurity);
+			SampleShutdown.Dispose(_stockSecurity);
+			SampleShutdown.Dispose(_futurePortfolio);
+			SampleShutdown.Dispose(_stockPortfolio);
+			SampleShutdown.Dispose(_orderGrid);
+			SampleShutdown.Dispose(_myTradeGrid);
+			SampleShutdown.Dispose(_portfolioGrid);
+			SampleShutdown.Dispose(_monitor);
+			await SampleShutdown.DisposeAsync(_context);
+			SampleShutdown.Dispose(_lifetimeCancellation);
+			SampleShutdown.Dispose(_strategyGate);
+			SampleShutdown.Dispose(_logManager);
 			_closeApproved = true;
 			Close();
 		}
 	}
 
-	private static void TryDispose(object value)
-	{
-		try
-		{
-			if (value is IDisposable disposable)
-				disposable.Dispose();
-		}
-		catch
-		{
-		}
-	}
 }

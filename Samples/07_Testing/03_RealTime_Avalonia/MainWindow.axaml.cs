@@ -692,7 +692,7 @@ public partial class MainWindow : Window
 		_securityPicker.MarketDataProvider = null;
 		TryRemoveLogSource(connector);
 		TryDisconnect(connector);
-		TryDispose(connector);
+		SampleShutdown.Dispose(connector);
 	}
 
 	private void TryRemoveLogSource(ILogSource source)
@@ -701,8 +701,9 @@ public partial class MainWindow : Window
 		{
 			_logManager.Sources.Remove(source);
 		}
-		catch
+		catch (Exception error)
 		{
+			SampleShutdown.Report(error);
 		}
 	}
 
@@ -729,28 +730,30 @@ public partial class MainWindow : Window
 		{
 			await Task.WhenAll(pendingTasks);
 		}
-		catch
+		catch (Exception error)
 		{
+			if (error is not OperationCanceledException)
+				SampleShutdown.Report(error);
 		}
 		finally
 		{
 			Closing -= OnClosing;
 			Opened -= OnOpened;
 			DisposeEmulationConnector();
-			_realConnectorEvents.Dispose();
+			SampleShutdown.Dispose(_realConnectorEvents);
 			TryDisconnect(_realContext.Connector);
-			_uiEvents.Dispose();
+			SampleShutdown.Dispose(_uiEvents);
 			TryRemoveLogSource(_realContext.Connector);
-			TryDispose(_logManager);
-			TryDispose(_logControl);
-			TryDispose(_securityPicker);
-			TryDispose(_emulatedDepth);
-			TryDispose(_realDepth);
-			TryDispose(_portfolioGrid);
-			TryDispose(_orderGrid);
-			TryDispose(_myTradeGrid);
-			TryDispose(_realContext);
-			TryDispose(_lifetimeCancellation);
+			SampleShutdown.Dispose(_logControl);
+			SampleShutdown.Dispose(_securityPicker);
+			SampleShutdown.Dispose(_emulatedDepth);
+			SampleShutdown.Dispose(_realDepth);
+			SampleShutdown.Dispose(_portfolioGrid);
+			SampleShutdown.Dispose(_orderGrid);
+			SampleShutdown.Dispose(_myTradeGrid);
+			await SampleShutdown.DisposeAsync(_realContext);
+			SampleShutdown.Dispose(_lifetimeCancellation);
+			SampleShutdown.Dispose(_logManager);
 			_closeApproved = true;
 			Close();
 		}
@@ -774,8 +777,9 @@ public partial class MainWindow : Window
 		{
 			connector.UnSubscribe(subscription);
 		}
-		catch
+		catch (Exception error)
 		{
+			SampleShutdown.Report(error);
 		}
 	}
 
@@ -786,20 +790,10 @@ public partial class MainWindow : Window
 			if (connector?.ConnectionState != ConnectionStates.Disconnected)
 				connector?.Disconnect();
 		}
-		catch
+		catch (Exception error)
 		{
+			SampleShutdown.Report(error);
 		}
 	}
 
-	private static void TryDispose(object value)
-	{
-		try
-		{
-			if (value is IDisposable disposable)
-				disposable.Dispose();
-		}
-		catch
-		{
-		}
-	}
 }

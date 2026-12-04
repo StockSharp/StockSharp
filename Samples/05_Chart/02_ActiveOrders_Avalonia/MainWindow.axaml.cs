@@ -131,8 +131,10 @@ public partial class MainWindow : Window
 		{
 			await previousTask.ConfigureAwait(false);
 		}
-		catch
+		catch (Exception error)
 		{
+			if (error is not OperationCanceledException)
+				SampleShutdown.Report(error);
 		}
 		finally
 		{
@@ -592,8 +594,9 @@ public partial class MainWindow : Window
 		{
 			await Dispatcher.UIThread.InvokeAsync(() => Log(message), DispatcherPriority.Background);
 		}
-		catch
+		catch (Exception error)
 		{
+			SampleShutdown.Report(error);
 		}
 	}
 
@@ -621,23 +624,27 @@ public partial class MainWindow : Window
 			{
 				await _loadTask;
 			}
-			catch
+			catch (Exception error)
 			{
+				if (error is not OperationCanceledException)
+					SampleShutdown.Report(error);
 			}
 
 			try
 			{
 				await Task.WhenAll(transactions);
 			}
-			catch
+			catch (Exception error)
 			{
+				if (error is not OperationCanceledException)
+					SampleShutdown.Report(error);
 			}
 		}
 		finally
 		{
 			Closing -= OnClosing;
-			_loadCancellation.Dispose();
-			_transactionCancellation.Dispose();
+			SampleShutdown.Dispose(_loadCancellation);
+			SampleShutdown.Dispose(_transactionCancellation);
 			_closeApproved = true;
 			Close();
 		}

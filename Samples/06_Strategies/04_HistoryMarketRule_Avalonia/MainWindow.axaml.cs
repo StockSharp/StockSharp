@@ -220,9 +220,9 @@ public partial class MainWindow : Window
 		{
 			_logManager.Sources.Remove(session.Strategy);
 		}
-		catch
+		catch (Exception error)
 		{
-			// Source removal must never skip owned session cleanup.
+			SampleShutdown.Report(error);
 		}
 
 		try
@@ -261,37 +261,27 @@ public partial class MainWindow : Window
 		{
 			await StopSessionAsync();
 		}
-		catch
+		catch (Exception error)
 		{
-			// Continue closing after every owned dependency had a disposal attempt.
+			SampleShutdown.Report(error);
 		}
 		finally
 		{
 			Closing -= OnClosing;
-			_uiEvents.Dispose();
+			SampleShutdown.Dispose(_uiEvents);
 			try
 			{
-				_logManager.Dispose();
+				SampleShutdown.Dispose(_monitor);
 			}
-			catch
+			catch (Exception error)
 			{
-				// Continue the deterministic UI cleanup below.
+				SampleShutdown.Report(error);
 			}
-			finally
-			{
-				try
-				{
-					((IDisposable)_monitor).Dispose();
-				}
-				catch
-				{
-					// The application must still finish its closing handshake.
-				}
-				_lifetimeCancellation.Dispose();
-				_sessionGate.Dispose();
-				_closeApproved = true;
-				Close();
-			}
+			SampleShutdown.Dispose(_lifetimeCancellation);
+			SampleShutdown.Dispose(_sessionGate);
+			SampleShutdown.Dispose(_logManager);
+			_closeApproved = true;
+			Close();
 		}
 	}
 }
