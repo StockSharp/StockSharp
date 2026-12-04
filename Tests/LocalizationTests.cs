@@ -120,6 +120,37 @@ public class LocalizationTests : BaseTestClass
 		CultureInfo.CurrentUICulture = _uiCulture;
 	}
 
+	[TestMethod]
+	public void EveryLanguageDistinguishesRefreshFromReset()
+	{
+		foreach (var dir in GetLangDirs())
+		{
+			var strings = LoadStrings(Path.Combine(dir, _stringsFileName));
+			var refresh = strings[LocalizedStrings.RefreshKey].Trim();
+			var reset = strings[LocalizedStrings.ResetKey].Trim();
+
+			IsFalse(string.Equals(refresh, reset, StringComparison.OrdinalIgnoreCase),
+				$"Refresh and reset are different actions in {Path.GetFileName(dir)}.");
+		}
+	}
+
+	[TestMethod]
+	[DataRow(LocalizedStrings.VolumeWeightedMovingAverageKey)]
+	[DataRow(LocalizedStrings.WaveTrendOscillatorKey)]
+	[DataRow(LocalizedStrings.WeightedMovingAverageKey)]
+	[DataRow(LocalizedStrings.WellesWilderDirectionalMovementIndexKey)]
+	[DataRow(LocalizedStrings.WilderMovingAverageKey)]
+	[DataRow(LocalizedStrings.WilliamsAccumulationDistributionKey)]
+	[DataRow(LocalizedStrings.WilliamsRKey)]
+	[DataRow(LocalizedStrings.WilliamsVariableAccumulationDistributionKey)]
+	[DataRow(LocalizedStrings.ZeroLagExponentialMovingAverageKey)]
+	public void PunjabiIndicatorDescriptionsContainGurmukhiLetters(string key)
+	{
+		var strings = LoadStrings(Path.Combine(_langsDir, "pa", _stringsFileName));
+		IsTrue(strings[key].Any(c => c is >= '\u0a00' and <= '\u0a7f' && char.IsLetter(c)),
+			$"Punjabi description is missing for {key}.");
+	}
+
 	/// <summary>Enum captions exposed by the protocol, statistics, charting and diagram APIs.</summary>
 	public static IEnumerable<object[]> EnumDisplayNameCases =>
 	[
@@ -883,6 +914,41 @@ public class LocalizationTests : BaseTestClass
 
 				if (actual != expected)
 					problems.Add($"{code}/{pair.Key}: holes [{actual}] but English has [{expected}]");
+			}
+		}
+
+		IsEmpty(problems, problems.Take(20).JoinN());
+	}
+
+	[TestMethod]
+	public void Languages_KeepPluralAlternativesAndTextFormatting()
+	{
+		var english = LoadStrings(_enStringsFile);
+		var problems = new List<string>();
+		var tags = new Regex(@"</?\w+(?:\s[^<>]*)?>");
+		var plural = new Regex(@"\{\d+:([^{}]+)\}");
+		var lineBreaks = new Regex(@"\r?\n|\\n");
+
+		foreach (var dir in GetLangDirs())
+		{
+			var code = Path.GetFileName(dir);
+			foreach (var (key, value) in LoadStrings(Path.Combine(dir, _stringsFileName)))
+			{
+				if (!english.TryGetValue(key, out var source))
+					continue;
+
+				if (value.Contains('\uFFFD'))
+					problems.Add($"{code}/{key}: replacement character");
+
+				if (!tags.Matches(source).Select(m => m.Value).Order().SequenceEqual(tags.Matches(value).Select(m => m.Value).Order()))
+					problems.Add($"{code}/{key}: markup changed");
+
+				if (lineBreaks.Matches(source).Count != lineBreaks.Matches(value).Count)
+					problems.Add($"{code}/{key}: line breaks changed");
+
+				if (key.EndsWith("SmartPlural", StringComparison.Ordinal) &&
+					!plural.Matches(value).Any(m => m.Groups[1].Value.Split('|') is { Length: >= 2 } branches && branches.All(b => !b.IsEmpty())))
+					problems.Add($"{code}/{key}: incomplete plural alternatives");
 			}
 		}
 

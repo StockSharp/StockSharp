@@ -1702,7 +1702,7 @@
   "DonchianChannels": "Donchian Channels",
   "Done": "Done",
   "DonorElectionCycle": "Donor election cycle",
-  "DotNetRuntimeNotInstalled": ".NET SDK v5.0+ is not installed. You can download it here: https://dotnet.microsoft.com/download/dotnet/6.0",
+  "DotNetRuntimeNotInstalled": ".NET SDK is not installed. You can download it here: https://dotnet.microsoft.com/download",
   "DotStyle": "Dot",
   "DoubleBidAsk": "Quote (double)",
   "DoubleClickOnVarToInsert": "Double-click on a variable to insert it.",
