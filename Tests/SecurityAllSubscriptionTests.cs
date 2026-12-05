@@ -1,5 +1,7 @@
 namespace StockSharp.Tests;
 
+using System.Collections.Concurrent;
+
 /// <summary>
 /// Integration tests for SecurityAll subscription flow through the full Connector adapter chain.
 /// </summary>
@@ -440,8 +442,8 @@ public class SecurityAllSubscriptionTests : BaseTestClass
 
 		// 1. Subscribe to AAPL MarketDepth — adapter can't filter, so system uses SecurityAll internally
 		var aaplSub = new Subscription(DataType.MarketDepth, new Security { Id = AaplId.ToStringId() });
-		var receivedBooks = new List<(Subscription sub, IOrderBookMessage book)>();
-		connector.OrderBookReceived += (s, b) => receivedBooks.Add((s, b));
+		var receivedBooks = new ConcurrentQueue<(Subscription sub, IOrderBookMessage book)>();
+		connector.OrderBookReceived += (s, b) => receivedBooks.Enqueue((s, b));
 
 		var aaplStarted = AsyncHelper.CreateTaskCompletionSource<bool>();
 		connector.SubscriptionStarted += s => { if (ReferenceEquals(s, aaplSub)) aaplStarted.TrySetResult(true); };
@@ -467,19 +469,15 @@ public class SecurityAllSubscriptionTests : BaseTestClass
 		// Verify AAPL books received
 		IsTrue(receivedBooks.Any(b => ((ISecurityIdMessage)b.book).SecurityId == AaplId), "AAPL book should arrive");
 
-		receivedBooks.Clear();
-
 		// 3. Now subscribe to GOOG MarketDepth — snapshot already passed, no new data from adapter
 		var googSub = new Subscription(DataType.MarketDepth, new Security { Id = GoogId.ToStringId() });
-
-		var googStarted = AsyncHelper.CreateTaskCompletionSource<bool>();
-		connector.SubscriptionStarted += s => { if (ReferenceEquals(s, googSub)) googStarted.TrySetResult(true); };
 
 		using var googCts = new CancellationTokenSource();
 		var googRun = connector.SubscribeAsync(googSub, googCts.Token).AsTask();
 
-		// Wait — no new data emitted by adapter after this point
-		await googStarted.Task.WithCancellation(CancellationToken);
+		// The cached snapshot follows the subscription acknowledgement.
+		await Helper.WaitUntilAsync(() => receivedBooks.Any(b => ReferenceEquals(b.sub, googSub)),
+			CancellationToken, "the late GOOG subscription receives its cached order book");
 
 		// 4. Late subscriber should receive GOOG's cached order book
 		var googBooks = receivedBooks
