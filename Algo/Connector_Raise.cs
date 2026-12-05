@@ -33,10 +33,19 @@ partial class Connector
 	public IEnumerable<Subscription> Subscriptions => _subscriptionManager.Subscriptions;
 
 	/// <inheritdoc />
+	/// <remarks>
+	/// Applies the subscription request and synchronously dispatches any resulting messages to the connector input channel.
+	/// <see cref="SubscriptionStarted"/> and <see cref="SubscriptionFailed"/> report the subscription result.
+	/// </remarks>
 	public void Subscribe(Subscription subscription)
 		=> ApplySubscriptionManagerActions(_subscriptionManager.Subscribe(subscription));
 
 	/// <inheritdoc />
+	/// <remarks>
+	/// Applies the cancellation request and synchronously dispatches any resulting messages to the connector input channel.
+	/// <see cref="SubscriptionStopped"/> reports when the subscription ends.
+	/// <see cref="SubscriptionFailed"/> reports a rejected cancellation.
+	/// </remarks>
 	public void UnSubscribe(Subscription subscription)
 		=> ApplySubscriptionManagerActions(_subscriptionManager.UnSubscribe(subscription));
 
