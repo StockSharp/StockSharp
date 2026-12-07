@@ -327,6 +327,10 @@ connector.Connect();
 |<img src="./Media/logos/finage_logo.svg" height="30" /> |Finage Forex | <a href="https://doc.stocksharp.com/en/topics/api/connectors/forex/finage.html" target="_blank">Docs</a> |
 |<img src="./Media/logos/tradermade_logo.svg" height="30" /> |TraderMade | <a href="https://doc.stocksharp.com/en/topics/api/connectors/forex/tradermade.html" target="_blank">Docs</a> |
 
+## Related MCP tools
+
+- [ECB FX Rates Frankfurter MCP](https://mcpstamp.com/free-servers/ecb-fx-rates-frankfurter-mcp/) gives AI agents zero-key access to latest and historical European Central Bank foreign exchange rates.
+
 ## DEX exchanges
 |Logo | Name | Documentation |
 |:---:|:----:|:-------------:|
