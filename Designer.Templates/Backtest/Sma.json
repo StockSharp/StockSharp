@@ -97,7 +97,7 @@
             {
               "Key": "7",
               "X": -350.0,
-              "Y": -260.0,
+              "Y": -250.0,
               "Figure": "Procedure",
               "TypeId": "f56c74af-7c39-464a-8b90-4eff4c8760b1",
               "Settings": {
@@ -126,8 +126,8 @@
             },
             {
               "Key": "9",
-              "X": 120.0,
-              "Y": -170.0,
+              "X": 130.0,
+              "Y": -30.0,
               "Figure": "Procedure",
               "TypeId": "95b3aefe-23fd-4cee-b49e-09764f2ab2e2",
               "Settings": {
@@ -176,7 +176,7 @@
             {
               "Key": "15",
               "X": 360.0,
-              "Y": -300.0,
+              "Y": -340.0,
               "Figure": "Procedure",
               "TypeId": "953961cd-a9ba-4afe-ac38-e8b61f84b3be",
               "Settings": {
@@ -210,7 +210,7 @@
             {
               "Key": "11",
               "X": -100.0,
-              "Y": -130.0,
+              "Y": -50.0,
               "Figure": "Procedure",
               "TypeId": "95ca0e17-8579-48d9-9228-63e50b7d78f6",
               "Settings": {
@@ -239,7 +239,7 @@
             {
               "Key": "13",
               "X": -350.0,
-              "Y": -100.0,
+              "Y": -60.0,
               "Figure": "Procedure",
               "TypeId": "95b3aefe-23fd-4cee-b49e-09764f2ab2e2",
               "Settings": {
@@ -269,7 +269,7 @@
             {
               "Key": "14",
               "X": 130.0,
-              "Y": -250.0,
+              "Y": -190.0,
               "Figure": "Procedure",
               "TypeId": "ded60960-7595-461d-997f-8f6287adec2e",
               "Settings": {
@@ -293,7 +293,7 @@
             {
               "Key": "27",
               "X": 130.0,
-              "Y": -320.0,
+              "Y": -340.0,
               "Figure": "Procedure",
               "TypeId": "ded60960-7595-461d-997f-8f6287adec2e",
               "Settings": {
@@ -317,7 +317,7 @@
             {
               "Key": "28",
               "X": -100.0,
-              "Y": -200.0,
+              "Y": -150.0,
               "Figure": "Procedure",
               "TypeId": "95ca0e17-8579-48d9-9228-63e50b7d78f6",
               "Settings": {
@@ -345,8 +345,8 @@
             },
             {
               "Key": "3",
-              "X": 120.0,
-              "Y": -480.0,
+              "X": 130.0,
+              "Y": -500.0,
               "Figure": "Procedure",
               "TypeId": "1926c40e-aaa3-4948-98e6-fba4b38b580e",
               "Settings": {
@@ -438,7 +438,7 @@
             {
               "Key": "17",
               "X": 360.0,
-              "Y": -220.0,
+              "Y": -190.0,
               "Figure": "Procedure",
               "TypeId": "953961cd-a9ba-4afe-ac38-e8b61f84b3be",
               "Settings": {
@@ -472,7 +472,7 @@
             {
               "Key": "8",
               "X": -100.0,
-              "Y": -360.0,
+              "Y": -350.0,
               "Figure": "Procedure",
               "TypeId": "da1d00fc-3ccc-4769-a692-5938e8aca201",
               "Settings": {
@@ -488,7 +488,7 @@
             {
               "Key": "4",
               "X": -100.0,
-              "Y": -280.0,
+              "Y": -250.0,
               "Figure": "Procedure",
               "TypeId": "da1d00fc-3ccc-4769-a692-5938e8aca201",
               "Settings": {
@@ -504,7 +504,7 @@
             {
               "Key": "5",
               "X": -350.0,
-              "Y": -170.0,
+              "Y": -150.0,
               "Figure": "Procedure",
               "TypeId": "83bcd64c-0f75-4572-be49-3d771a456f76",
               "Settings": {
