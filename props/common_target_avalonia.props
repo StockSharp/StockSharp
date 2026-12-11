@@ -1,5 +1,6 @@
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <Import Project="common_target_common.props" />
+  <Import Project="common_avalonia_skia.props" />
   <PropertyGroup>
     <StockSharpTargets Condition="'$(StockSharpTargets)' == ''">$(NetTfm)</StockSharpTargets>
     <TargetFrameworks>$(StockSharpTargets)</TargetFrameworks>

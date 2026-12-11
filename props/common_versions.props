@@ -41,6 +41,7 @@
     <FSharpPlusVer>1.*</FSharpPlusVer>
     <MsSqlClientVer>7.*</MsSqlClientVer>
     <AvaloniaVer>12.*</AvaloniaVer>
+    <SkiaSharpVer>4.*</SkiaSharpVer>
     <NewtonsoftVer>13.*</NewtonsoftVer>
     <ActiproVer>25.*</ActiproVer>
   </PropertyGroup>
