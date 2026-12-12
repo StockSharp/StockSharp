@@ -393,12 +393,11 @@ public static class Paths
 	/// <param name="urlPart">URL part.</param>
 	/// <returns>Absolute URL.</returns>
 	public static string TryBuildDocUrl(this string urlPart)
-	{
-		if (!urlPart.StartsWithIgnoreCase("http"))
-			urlPart = GetDocUrl(urlPart);
+		=> urlPart.StartsWithIgnoreCase("http") && !urlPart.StartsWithIgnoreCase(_docRoot)
+			? urlPart
+			: GetDocUrl(urlPart);
 
-		return urlPart;
-	}
+	private const string _docRoot = "https://doc.stocksharp.com/";
 
 	/// <summary>
 	/// To create localized url.
@@ -409,21 +408,28 @@ public static class Paths
 	{
 		var path = docUrl?.TrimStart('/') ?? string.Empty;
 
-		// Some paths arrive with the language already on them - the server stores its topic links that way - and
-		// prefixing those again asks for "/ru/ru/topics/...", which is nowhere.
-		var prefix = HasLanguagePrefix(path) ? string.Empty : $"{SiteLanguage}/";
+		if (path.StartsWithIgnoreCase(_docRoot))
+			path = path[_docRoot.Length..];
 
-		return $"https://doc.stocksharp.com/{prefix}{path}";
+		// The site redirects legacy .html topics and trailing slashes. Leave the query and anchor intact.
+		var split = path.IndexOfAny(['?', '#']);
+		var suffix = split < 0 ? string.Empty : path[split..];
+		path = (split < 0 ? path : path[..split]).TrimEnd('/');
+
+		if (path.EndsWithIgnoreCase(".html"))
+			path = path[..^5];
+
+		if (!HasLanguagePrefix(path))
+			path = path.IsEmpty() ? SiteLanguage : $"{SiteLanguage}/{path}";
+
+		return $"{_docRoot}{path}{suffix}";
 	}
 
 	private static bool HasLanguagePrefix(string path)
 	{
 		var slash = path.IndexOf('/');
 
-		if (slash < 0)
-			return false;
-
-		var head = path[..slash];
+		var head = slash < 0 ? path : path[..slash];
 
 		return _siteLanguages.Any(l => l.EqualsIgnoreCase(head));
 	}

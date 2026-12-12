@@ -289,12 +289,18 @@ public class PathsTests : BaseTestClass
 			AreEqual("ru", Paths.SiteLanguage);
 			IsTrue(Paths.GetPageUrl(Paths.Pages.Store).Contains("/ru/store/"));
 			IsTrue(Paths.GetDocUrl("topics/api.html").StartsWith("https://doc.stocksharp.com/"));
-			IsTrue(Paths.GetDocUrl("topics/api.html").EndsWith("/ru/topics/api.html"));
+			AreEqual("https://doc.stocksharp.com/ru/topics/api", Paths.GetDocUrl("topics/api.html"));
+			AreEqual("https://doc.stocksharp.com/ru", Paths.GetDocUrl(string.Empty));
+			AreEqual("https://doc.stocksharp.com/en", Paths.GetDocUrl("/en/"));
+			AreEqual("https://doc.stocksharp.com/en/topics/api?from=test.html#part", Paths.GetDocUrl("/en/topics/api.html?from=test.html#part"));
+			AreEqual("https://doc.stocksharp.com/ru/topics/api/connectors/cex.io", Paths.GetDocUrl("topics/api/connectors/cex.io"));
+			AreEqual("https://doc.stocksharp.com/ja/topics/api#step", "https://doc.stocksharp.com/ja/topics/api.html#step".TryBuildDocUrl());
+			AreEqual("https://example.test/guide.html", "https://example.test/guide.html".TryBuildDocUrl());
 			IsTrue(Paths.Chat.EndsWith("/ru/chat/"));
 
 			// The server stores its topic links with the language already on them, and prefixing those again
 			// asks for "/ru/ru/topics/..." - a page that does not exist.
-			IsTrue(Paths.GetDocUrl("ru/topics/api.html").EndsWith("/ru/topics/api.html"));
+			IsTrue(Paths.GetDocUrl("ru/topics/api.html").EndsWith("/ru/topics/api"));
 			IsFalse(Paths.GetDocUrl("ru/topics/api.html").Contains("/ru/ru/"));
 
 			// Files are served from the root whatever one is reading in, and a language in front of one only
