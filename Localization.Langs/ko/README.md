@@ -1,0 +1,28 @@
+# Korean language pack for StockSharp
+
+Display StockSharp trading terms, menu labels and messages in Korean. Add this package to the application that uses StockSharp controls or the localization API.
+
+```shell
+dotnet add package StockSharp.Localization.ko
+```
+
+## Select Korean
+
+StockSharp looks for language packs next to `StockSharp.Localization.dll` at startup. Set the language before creating the first view.
+
+```csharp
+using StockSharp.Localization;
+
+LocalizedStrings.ActiveLanguage = "ko";
+System.Console.WriteLine(LocalizedStrings.GetString("Buy"));
+```
+
+| Resource key | Korean |
+| --- | --- |
+| `Buy` | 매수 |
+| `Sell` | 매도 |
+| `Price` | 가격 |
+
+For a single label, use `LocalizedStrings.GetString("Price", "ko")` to leave the application language unchanged.
+
+[All language packs](https://www.nuget.org/packages/StockSharp.Localization.all) · [Korean resources](https://github.com/StockSharp/StockSharp/blob/master/Localization.Langs/ko/strings.json)
