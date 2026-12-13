@@ -9,8 +9,8 @@
   <PropertyGroup Condition="$(TargetFramework.StartsWith('netstandard')) OR $(TargetFramework.StartsWith('$(NetOldTfm)'))">
     <LangVersion>13.0</LangVersion>
     <MsExtensionsVer>8.*</MsExtensionsVer>
-    <MsCodeAnalysisVer>4.12.0</MsCodeAnalysisVer>
-    <MsCodeAnalysisAnalyzersVer>3.3.4</MsCodeAnalysisAnalyzersVer>
+    <MsCodeAnalysisVer>5.0.*</MsCodeAnalysisVer>
+    <MsCodeAnalysisAnalyzersVer>3.*</MsCodeAnalysisAnalyzersVer>
     <MsTestVer>3.11.1</MsTestVer>
     <MsTestSdkVer>17.13.0</MsTestSdkVer>
   </PropertyGroup>
