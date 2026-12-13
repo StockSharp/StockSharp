@@ -1227,6 +1227,7 @@ public class DiagramStrategyRoundTripTests : BaseTestClass
 			.GetValue(strategy);
 
 	[TestMethod]
+	[CLSCompliant(false)]
 	[DataRow(false, false)]
 	[DataRow(true, false)]
 	[DataRow(true, true)]
