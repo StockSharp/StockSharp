@@ -271,6 +271,9 @@ public static class Paths
 	/// </summary>
 	public static string Chat => GetSitePageUrl("chat");
 
+	/// <summary>Support page in a language offered by the site.</summary>
+	public static string Support => GetSitePageUrl("support");
+
 	/// <summary>
 	/// Languages the web site is published in.
 	/// </summary>
@@ -279,6 +282,9 @@ public static class Paths
 	/// that list by hand. A language missing from here is shown in English rather than 404.
 	/// </remarks>
 	private static readonly string[] _siteLanguages = ["en", "ru", "zh", "es", "de", "pt", "ja"];
+
+	/// <summary>Languages offered by the web site in display order.</summary>
+	public static IReadOnlyList<string> SiteLanguages { get; } = Array.AsReadOnly(_siteLanguages);
 
 	/// <summary>
 	/// Language segment the site expects in its addresses, for the language the application is running in.
