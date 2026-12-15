@@ -2054,6 +2054,109 @@ public static partial class Extensions
 	}
 
 	/// <summary>
+	/// Reject a group operation before dispatch if the destination cannot preserve its scope.
+	/// </summary>
+	/// <param name="message">Group cancellation request.</param>
+	/// <param name="security">The handler filters by instrument.</param>
+	/// <param name="side">The handler filters by direction.</param>
+	/// <param name="portfolio">The handler filters by account.</param>
+	/// <param name="stop">The handler can distinguish regular and conditional orders.</param>
+	/// <param name="positions">The handler supports closing positions.</param>
+	/// <param name="nativeSecurity">The handler filters using the native instrument identifier.</param>
+	/// <param name="securityTypes">The handler filters by instrument type.</param>
+	/// <param name="clientCode">The destination accepts a client code.</param>
+	/// <param name="brokerCode">The destination accepts a broker code.</param>
+	/// <param name="plazaSecurity">The destination accepts a Plaza instrument code.</param>
+	/// <returns>The validated request with legacy filters normalized, without changing the source message.</returns>
+	public static OrderGroupCancelMessage ValidateScope(this OrderGroupCancelMessage message,
+		bool security = false, bool side = false, bool portfolio = false,
+		bool stop = false, bool positions = false, bool nativeSecurity = false, bool securityTypes = false,
+		bool clientCode = false, bool brokerCode = false, bool plazaSecurity = false)
+	{
+		ArgumentNullException.ThrowIfNull(message);
+
+		static void Require(bool supported, string field)
+		{
+			if (!supported)
+				throw new NotSupportedException($"{nameof(OrderGroupCancelMessage)}.{field}");
+		}
+
+		var supported = OrderGroupCancelModes.CancelOrders;
+		if (positions)
+			supported |= OrderGroupCancelModes.ClosePositions;
+
+		Require(message.Mode != 0 && (message.Mode & ~supported) == 0, nameof(message.Mode));
+
+		// SecurityId equality ignores vendor identifiers. An unresolved identifier is still a filter.
+		var id = message.SecurityId;
+		var unrestricted = id == default && id.Isin.IsEmpty() && id.Cusip.IsEmpty() && id.Sedol.IsEmpty()
+			&& id.Ric.IsEmpty() && id.Bloomberg.IsEmpty() && id.IQFeed.IsEmpty()
+			&& id.InteractiveBrokers == null && id.Plaza.IsEmpty();
+		Require(unrestricted || (security && !id.SecurityCode.IsEmptyOrWhiteSpace()) ||
+			(nativeSecurity && id.Native != null && (id.Native is not string value || !value.IsEmptyOrWhiteSpace())) ||
+			(plazaSecurity && !id.Plaza.IsEmptyOrWhiteSpace()), nameof(message.SecurityId));
+
+		Require(message.Side == null || (side && message.Side is Sides.Buy or Sides.Sell), nameof(message.Side));
+		Require(portfolio || message.PortfolioName.IsEmpty(), nameof(message.PortfolioName));
+		Require(securityTypes || (message.SecurityTypes is not { Length: > 0 } && message.SecurityType == null), nameof(message.SecurityTypes));
+		Require(message.SecurityType is not { } singleType || Enum.IsDefined(singleType), nameof(message.SecurityType));
+		Require(message.SecurityTypes == null || message.SecurityTypes.All(t => Enum.IsDefined(t)), nameof(message.SecurityTypes));
+		Require(message.StrategyId.IsEmpty(), nameof(message.StrategyId));
+		Require(clientCode || message.ClientCode.IsEmpty(), nameof(message.ClientCode));
+		Require(brokerCode || message.BrokerCode.IsEmpty(), nameof(message.BrokerCode));
+
+		var filter = message.GetStopFilter();
+		Require(stop || filter == null, nameof(message.IsStop));
+		Require(filter == null || message.Mode.HasFlag(OrderGroupCancelModes.CancelOrders), nameof(message.IsStop));
+
+		if (message.SecurityType is { } type && message.SecurityTypes is { Length: > 0 })
+			Require(message.SecurityTypes.Length == 1 && message.SecurityTypes[0] == type, nameof(message.SecurityTypes));
+
+		if (filter == message.IsStop && (message.SecurityType == null || message.SecurityTypes is { Length: > 0 }))
+			return message;
+
+		var normalized = (OrderGroupCancelMessage)message.Clone();
+		normalized.IsStop = filter;
+		if (message.SecurityType is { } single)
+			normalized.SecurityTypes = [single];
+
+		return normalized;
+	}
+
+	/// <summary>Check a requested account against a single-account connection.</summary>
+	/// <param name="message">Group cancellation request.</param>
+	/// <param name="account">The portfolio exposed by the current connection.</param>
+	public static void ValidatePortfolio(this OrderGroupCancelMessage message, string account)
+	{
+		ArgumentNullException.ThrowIfNull(message);
+
+		if (!message.PortfolioName.IsEmpty() && !message.PortfolioName.EqualsIgnoreCase(account))
+			throw new NotSupportedException($"{nameof(OrderGroupCancelMessage)}.{nameof(message.PortfolioName)}");
+	}
+
+	/// <summary>
+	/// Resolve the explicit stop flag and the legacy order type filter.
+	/// </summary>
+	/// <param name="message">Group cancellation request.</param>
+	/// <returns>True for stops, false for regular orders, or null for both.</returns>
+	public static bool? GetStopFilter(this OrderGroupCancelMessage message)
+	{
+		ArgumentNullException.ThrowIfNull(message);
+
+		if (message.OrderType == null)
+			return message.IsStop;
+
+		if (!Enum.IsDefined(message.OrderType.Value))
+			throw new NotSupportedException(nameof(message.OrderType));
+
+		var conditional = message.OrderType == OrderTypes.Conditional;
+		if (message.IsStop != null && message.IsStop != conditional)
+			throw new NotSupportedException($"{nameof(message.IsStop)} / {nameof(message.OrderType)}");
+
+		return conditional;
+	}
+
+	/// <summary>
 	/// Made the specified message as <see cref="Message.BackMode"/>.
 	/// </summary>
 	/// <typeparam name="TMessage">Message type.</typeparam>
