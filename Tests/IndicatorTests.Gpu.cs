@@ -384,6 +384,28 @@ partial class IndicatorTests
 		cpuValues[^1].ToDecimal().AssertEqual(1m, "the final EMA and MACD slopes are both positive");
 	}
 
+	[TestMethod]
+	public async Task GpuAdaptiveLaguerreFilterPreservesPrecisionWithSlowDecay()
+	{
+		var candles = await LoadCandles(Helper.CreateSecurityId(), new DateTime(2000, 1, 1).UtcKind(), TimeSpan.FromMinutes(1));
+		var cpu = new AdaptiveLaguerreFilter { Gamma = 0.985836275484028682954m };
+		var expected = candles.Select(c => cpu.Process(c)).ToArray();
+		cpu.IsFormed.AssertTrue();
+
+		var bars = candles.Select(c => new GpuCandle(c.OpenTime, c.OpenPrice, c.HighPrice, c.LowPrice, c.ClosePrice, c.TotalVolume)).ToArray();
+		var parameters = new GpuAdaptiveLaguerreFilterParams();
+		parameters.FromIndicator(cpu);
+
+		GpuIndicatorResult[] results;
+		var (context, accelerator) = GetGpu();
+
+		using (_gpuLock.EnterScope())
+			results = new GpuAdaptiveLaguerreFilterCalculator(context, accelerator).Calculate([bars], [parameters])[0][0];
+
+		var tolerance = GpuTolerance(candles.Max(c => c.HighPrice), cpu.NumValuesToInitialize);
+		CompareValues([.. results.Select(r => r.ToValue(cpu))], expected, cpu.ToString(), true, tolerance);
+	}
+
 	// The input integers are represented exactly by float32. Rounding the six recursive Laguerre
 	// states to float32 after every bar still destroys small price moves around a large price level.
 	[TestMethod]

@@ -142,17 +142,18 @@ public class GpuAdaptiveLaguerreFilterCalculator : GpuIndicatorCalculatorBase<Ad
 			return;
 
 		var prm = parameters[paramIdx];
-		var gamma = prm.Gamma;
-		if (gamma <= 0f)
-			gamma = 0.000001f;
-		else if (gamma >= 1f)
-			gamma = 0.999999f;
+		var gamma = (double)prm.Gamma;
+		if (gamma <= 0d)
+			gamma = 0.000001d;
+		else if (gamma >= 1d)
+			gamma = 0.999999d;
 
-		var gamma1 = 1f - gamma;
+		var gamma1 = 1d - gamma;
 		var priceType = (Level1Fields)prm.PriceType;
 
 		var totalCandles = flatCandles.Length;
-		float l0 = 0f, l1 = 0f, l2 = 0f, l3 = 0f;
+		// Near unity, gamma carries rounding errors through all four stages for hundreds of bars.
+		double l0 = 0, l1 = 0, l2 = 0, l3 = 0;
 		byte formed = 0;
 
 		for (var i = 0; i < len; i++)
@@ -166,7 +167,7 @@ public class GpuAdaptiveLaguerreFilterCalculator : GpuIndicatorCalculatorBase<Ad
 			l2 = -gamma * l1 + l1 + gamma * l2;
 			l3 = -gamma * l2 + l2 + gamma * l3;
 
-			var filteredValue = (l0 + 2f * l1 + 2f * l2 + l3) / 6f;
+			var filteredValue = (l0 + 2 * l1 + 2 * l2 + l3) / 6;
 
 			if (formed == 0 && filteredValue >= price)
 				formed = 1;
@@ -174,7 +175,7 @@ public class GpuAdaptiveLaguerreFilterCalculator : GpuIndicatorCalculatorBase<Ad
 			flatResults[paramIdx * totalCandles + globalIdx] = new()
 			{
 				Time = candle.Time,
-				Value = filteredValue,
+				Value = (float)filteredValue,
 				IsFormed = formed
 			};
 		}
