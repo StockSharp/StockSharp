@@ -398,6 +398,62 @@ public class SubscriptionHolderTests : BaseTestClass
 		holder.TryGetById(50, out _).AssertFalse();
 	}
 
+	[TestMethod]
+	public void Unsubscribe_ResponseAfterImmediateStop_RoutesOnceWithoutStoppingReplacement()
+	{
+		using var holder = CreateHolder();
+		var id = new SecurityId { SecurityCode = "SBER", BoardCode = "QJSIM" };
+		var original = CreateSubscription(10, "client", id, DataType.Level1, SubscriptionStates.Online);
+		holder.Add(original);
+		holder.AddUnsubscribeRequest(11, 10);
+		holder.TryGetSubscriptionAndStop(10, out _).AssertTrue();
+		holder.HasSubscriptions(DataType.Level1, id).AssertFalse();
+
+		var replacement = CreateSubscription(10, "client", id, DataType.Level1, SubscriptionStates.Online);
+		holder.Add(replacement);
+		var response = new SubscriptionResponseMessage { OriginalTransactionId = 11 };
+		holder.GetSubscriptions(response).Single().AssertSame(original);
+		holder.GetSubscriptions(response).Any().AssertFalse();
+		holder.TryGetById(10, out var current).AssertTrue();
+		current.AssertSame(replacement);
+		current.State.AssertEqual(SubscriptionStates.Online);
+	}
+
+	[TestMethod]
+	public void PendingUnsubscribesAreBoundedAndReleasedWithTheirSession()
+	{
+		using var holder = CreateHolder();
+		holder.MaxTrackedItems = 2;
+
+		for (var id = 1; id <= 3; id++)
+		{
+			holder.Add(CreateSubscription(id, "client", new SecurityId { SecurityCode = "SBER" }, DataType.Level1));
+			holder.AddUnsubscribeRequest(id + 10, id);
+			holder.TryGetSubscriptionAndStop(id, out _).AssertTrue();
+		}
+
+		holder.HasRequest(11).AssertFalse();
+		holder.HasRequest(12).AssertTrue();
+		holder.HasRequest(13).AssertTrue();
+		holder.MaxTrackedItems = 1;
+		holder.HasRequest(12).AssertFalse();
+		holder.Remove("client").ToArray();
+		holder.HasRequest(13).AssertFalse();
+	}
+
+	[TestMethod]
+	public void Unsubscribe_ResponseAfterImmediateStop_DeliversErrorToOriginalSession()
+	{
+		using var holder = CreateHolder();
+		var subscription = CreateSubscription(3, "client", new SecurityId { SecurityCode = "SBER" }, DataType.MarketDepth);
+		holder.Add(subscription);
+		holder.AddUnsubscribeRequest(4, 3);
+		holder.TryGetSubscriptionAndStop(3, out _).AssertTrue();
+		var response = new SubscriptionResponseMessage { OriginalTransactionId = 4, Error = new InvalidOperationException() };
+		holder.GetSubscriptions(response).Single().AssertSame(subscription);
+		holder.TryGetById(3, out _).AssertFalse();
+	}
+
 	#endregion
 
 	#region SubscriptionChanged Event Tests

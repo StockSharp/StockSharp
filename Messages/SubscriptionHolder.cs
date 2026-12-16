@@ -55,10 +55,12 @@ public class SubscriptionHolder<TSubscription, TSession>(ILogReceiver logs) : Di
 	private readonly Dictionary<long, HashSet<TSubscription>> _subscriptionsByOrderId = [];
 	private readonly Dictionary<MessageTypes, HashSet<TSubscription>> _subscriptionsByType = [];
 	private readonly Dictionary<TSession, HashSet<TSubscription>> _subscriptionsBySession = [];
-	private readonly Dictionary<long, long> _unsubscribeRequests = [];
+	// An unsubscribe may stop fan-out before its reply arrives. Keep the recipient, not
+	// just its numeric id, which the client can reuse for a different subscription.
+	private readonly Dictionary<long, (TSubscription subscription, LinkedListNode<long> node)> _unsubscribeRequests = [];
 	private readonly HashSet<long> _nonFoundSubscriptions = [];
 	private readonly Queue<long> _nonFoundOrder = [];
-	private readonly Queue<long> _unsubscribeOrder = [];
+	private readonly LinkedList<long> _unsubscribeOrder = [];
 
 	private readonly ILogReceiver _logs = logs ?? throw new ArgumentNullException(nameof(logs));
 
@@ -96,11 +98,7 @@ public class SubscriptionHolder<TSubscription, TSession>(ILogReceiver logs) : Di
 					_nonFoundSubscriptions.Remove(oldest);
 				}
 
-				while (_unsubscribeRequests.Count > _maxTrackedItems && _unsubscribeOrder.Count > 0)
-				{
-					var oldest = _unsubscribeOrder.Dequeue();
-					_unsubscribeRequests.Remove(oldest);
-				}
+				TrimUnsubscribeRequests();
 
 				while (_subscriptionsByOrderId.Count > _maxTrackedItems)
 					_subscriptionsByOrderId.Remove(_subscriptionsByOrderId.Keys.First());
@@ -195,19 +193,43 @@ public class SubscriptionHolder<TSubscription, TSession>(ILogReceiver logs) : Di
 
 		try
 		{
-			_unsubscribeRequests.Add(transactionId, originalTransactionId);
-			_unsubscribeOrder.Enqueue(transactionId);
+			if (!_subscriptionsById.TryGetValue(originalTransactionId, out var subscription))
+				return;
 
-			// prune if exceeded size
-			while (_unsubscribeRequests.Count > _maxTrackedItems && _unsubscribeOrder.Count > 0)
-			{
-				var oldest = _unsubscribeOrder.Dequeue();
-				_unsubscribeRequests.Remove(oldest);
-			}
+			var node = new LinkedListNode<long>(transactionId);
+			_unsubscribeRequests.Add(transactionId, (subscription, node));
+			_unsubscribeOrder.AddLast(node);
+			TrimUnsubscribeRequests();
 		}
 		finally
 		{
 			_rw.ExitWriteLock();
+		}
+	}
+
+	private void TrimUnsubscribeRequests()
+	{
+		while (_unsubscribeRequests.Count > _maxTrackedItems)
+		{
+			_unsubscribeRequests.Remove(_unsubscribeOrder.First.Value);
+			_unsubscribeOrder.RemoveFirst();
+		}
+	}
+
+	/// <summary>
+	/// Whether a subscription response with this request id belongs to this holder.
+	/// </summary>
+	public bool HasRequest(long transactionId)
+	{
+		_rw.EnterReadLock();
+
+		try
+		{
+			return _subscriptionsById.ContainsKey(transactionId) || _unsubscribeRequests.ContainsKey(transactionId);
+		}
+		finally
+		{
+			_rw.ExitReadLock();
 		}
 	}
 
@@ -251,6 +273,12 @@ public class SubscriptionHolder<TSubscription, TSession>(ILogReceiver logs) : Di
 
 			if (_subscriptionsBySession.TryGetAndRemove(session, out var sessionSubs))
 				subscriptions.AddRange(sessionSubs);
+
+			foreach (var (id, pending) in _unsubscribeRequests.Where(p => p.Value.subscription.Session == session).ToArray())
+			{
+				_unsubscribeOrder.Remove(pending.node);
+				_unsubscribeRequests.Remove(id);
+			}
 
 			var removeIds = _subscriptionsById.Where(p => p.Value.Session == session).Select(p => p.Key).ToArray();
 			foreach (var key in removeIds)
@@ -397,6 +425,9 @@ public class SubscriptionHolder<TSubscription, TSession>(ILogReceiver logs) : Di
 	/// <param name="info">The found subscription, if any.</param>
 	/// <returns><see langword="true"/> if the subscription was found; otherwise, <see langword="false"/>.</returns>
 	public bool TryGetSubscription(long id, SubscriptionStates? state, out TSubscription info)
+		=> TryGetSubscription(id, state, out info, null);
+
+	private bool TryGetSubscription(long id, SubscriptionStates? state, out TSubscription info, TSubscription pending)
 	{
 		SubscriptionStates? newState = null;
 
@@ -404,7 +435,16 @@ public class SubscriptionHolder<TSubscription, TSession>(ILogReceiver logs) : Di
 
 		try
 		{
-			if (!_subscriptionsById.TryGetValue(id, out var localInfo))
+			_subscriptionsById.TryGetValue(id, out var localInfo);
+
+			if (pending != null && !ReferenceEquals(localInfo, pending))
+			{
+				// Already stopped. Route the reply once, without changing a replacement.
+				info = pending;
+				return true;
+			}
+
+			if (localInfo == null)
 			{
 				_rw.EnterWriteLock();
 
@@ -628,36 +668,29 @@ public class SubscriptionHolder<TSubscription, TSession>(ILogReceiver logs) : Di
 				var responseMsg = (SubscriptionResponseMessage)message;
 				var originId = responseMsg.OriginalTransactionId;
 
-				TSubscription info;
-
-				bool removed;
-				long subscriptionId;
+				TSubscription pending = null;
 
 				_rw.EnterWriteLock();
 
 				try
 				{
-					removed = _unsubscribeRequests.TryGetValue(originId, out subscriptionId);
-					if (removed)
-						_unsubscribeRequests.Remove(originId);
+					if (_unsubscribeRequests.Remove(originId, out var request))
+					{
+						_unsubscribeOrder.Remove(request.node);
+						pending = request.subscription;
+					}
 				}
 				finally
 				{
 					_rw.ExitWriteLock();
 				}
 
-				if (removed)
-				{
-					return TryGetSubscription(subscriptionId, SubscriptionStates.Stopped, out info)
-						? ToSet(info, false)
-						: [];
-				}
-				else
-				{
-					return TryGetSubscription(originId, responseMsg.IsOk() ? SubscriptionStates.Active : SubscriptionStates.Error, out info)
-						? ToSet(info, false)
-						: [];
-				}
+				var state = pending != null ? SubscriptionStates.Stopped
+					: responseMsg.IsOk() ? SubscriptionStates.Active : SubscriptionStates.Error;
+
+				return TryGetSubscription(pending?.Id ?? originId, state, out var info, pending)
+					? ToSet(info, false)
+					: [];
 			}
 
 			default:
