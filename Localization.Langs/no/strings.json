@@ -7423,5 +7423,9 @@
   "ZipCode": "Postnummer",
   "ZondaCrypto": "zondacrypto",
   "Zoomex": "Zoomex",
-  "cTrader": "cTrader"
+  "cTrader": "cTrader",
+  "debug_add_expression": "Legg til uttrykk",
+  "debug_add_to_watch": "Legg til i overvåking",
+  "debug_locals": "Lokale variabler",
+  "debug_watch": "Overvåking"
 }

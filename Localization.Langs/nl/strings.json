@@ -7423,5 +7423,9 @@
   "ZipCode": "Postcode",
   "ZondaCrypto": "zondacrypto",
   "Zoomex": "Zoomex",
-  "cTrader": "cTrader"
+  "cTrader": "cTrader",
+  "debug_add_expression": "Expressie toevoegen",
+  "debug_add_to_watch": "Toevoegen aan controle",
+  "debug_locals": "Lokale variabelen",
+  "debug_watch": "Controle"
 }

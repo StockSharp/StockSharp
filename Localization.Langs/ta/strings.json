@@ -7423,5 +7423,9 @@
   "ZipCode": "அஞ்சல் குறியீடு",
   "ZondaCrypto": "zondacrypto",
   "Zoomex": "Zoomex",
-  "cTrader": "cTrader"
+  "cTrader": "cTrader",
+  "debug_add_expression": "கோவையைச் சேர்",
+  "debug_add_to_watch": "கண்காணிப்பில் சேர்",
+  "debug_locals": "உள்ளூர் மாறிகள்",
+  "debug_watch": "கண்காணிப்பு"
 }

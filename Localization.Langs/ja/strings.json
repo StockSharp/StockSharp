@@ -7423,5 +7423,9 @@
   "ZipCode": "郵便番号",
   "ZondaCrypto": "zondacrypto",
   "Zoomex": "Zoomex",
-  "cTrader": "cTrader"
+  "cTrader": "cTrader",
+  "debug_add_expression": "式を追加",
+  "debug_add_to_watch": "ウォッチに追加",
+  "debug_locals": "ローカル変数",
+  "debug_watch": "ウォッチ"
 }

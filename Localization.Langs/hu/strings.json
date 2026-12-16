@@ -7423,5 +7423,9 @@
   "ZipCode": "Irányítószám",
   "ZondaCrypto": "zondacrypto",
   "Zoomex": "Zoomex",
-  "cTrader": "cTrader"
+  "cTrader": "cTrader",
+  "debug_add_expression": "Kifejezés hozzáadása",
+  "debug_add_to_watch": "Hozzáadás a figyelőhöz",
+  "debug_locals": "Helyi változók",
+  "debug_watch": "Figyelő"
 }

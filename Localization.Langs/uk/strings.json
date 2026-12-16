@@ -7423,5 +7423,9 @@
   "ZipCode": "Поштовий індекс",
   "ZondaCrypto": "zondacrypto",
   "Zoomex": "Zoomex",
-  "cTrader": "cTrader"
+  "cTrader": "cTrader",
+  "debug_add_expression": "Додати вираз",
+  "debug_add_to_watch": "Додати до спостереження",
+  "debug_locals": "Локальні змінні",
+  "debug_watch": "Спостереження"
 }

@@ -7423,5 +7423,9 @@
   "ZipCode": "पिन कोड",
   "ZondaCrypto": "zondacrypto",
   "Zoomex": "Zoomex",
-  "cTrader": "cTrader"
+  "cTrader": "cTrader",
+  "debug_add_expression": "व्यंजक जोड़ें",
+  "debug_add_to_watch": "निगरानी में जोड़ें",
+  "debug_locals": "स्थानीय चर",
+  "debug_watch": "निगरानी"
 }

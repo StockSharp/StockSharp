@@ -7423,5 +7423,9 @@
   "ZipCode": "Poskod",
   "ZondaCrypto": "zondacrypto",
   "Zoomex": "Zoomex",
-  "cTrader": "cTrader"
+  "cTrader": "cTrader",
+  "debug_add_expression": "Tambah ungkapan",
+  "debug_add_to_watch": "Tambah ke pantauan",
+  "debug_locals": "Pemboleh ubah setempat",
+  "debug_watch": "Pantauan"
 }

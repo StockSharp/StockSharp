@@ -7423,5 +7423,9 @@
   "ZipCode": "Postinumero",
   "ZondaCrypto": "zondacrypto",
   "Zoomex": "Zoomex",
-  "cTrader": "cTrader"
+  "cTrader": "cTrader",
+  "debug_add_expression": "Lisää lauseke",
+  "debug_add_to_watch": "Lisää seurantaan",
+  "debug_locals": "Paikalliset muuttujat",
+  "debug_watch": "Seuranta"
 }

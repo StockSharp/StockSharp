@@ -7423,5 +7423,9 @@
   "ZipCode": "စာတိုက်ကုဒ်",
   "ZondaCrypto": "zondacrypto",
   "Zoomex": "Zoomex",
-  "cTrader": "cTrader"
+  "cTrader": "cTrader",
+  "debug_add_expression": "ဖော်ပြချက် ထည့်ရန်",
+  "debug_add_to_watch": "စောင့်ကြည့်မှုထဲသို့ ထည့်ရန်",
+  "debug_locals": "ဒေသတွင်း ကိန်းရှင်များ",
+  "debug_watch": "စောင့်ကြည့်မှု"
 }

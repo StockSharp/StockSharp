@@ -7423,5 +7423,9 @@
   "ZipCode": "Poštovní směrovací číslo",
   "ZondaCrypto": "zondacrypto",
   "Zoomex": "Zoomex",
-  "cTrader": "cTrader"
+  "cTrader": "cTrader",
+  "debug_add_expression": "Přidat výraz",
+  "debug_add_to_watch": "Přidat ke sledování",
+  "debug_locals": "Místní proměnné",
+  "debug_watch": "Sledování"
 }

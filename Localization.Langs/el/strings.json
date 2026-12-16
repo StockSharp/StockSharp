@@ -7423,5 +7423,9 @@
   "ZipCode": "Ταχυδρομικός κώδικας",
   "ZondaCrypto": "zondacrypto",
   "Zoomex": "Zoomex",
-  "cTrader": "cTrader"
+  "cTrader": "cTrader",
+  "debug_add_expression": "Προσθήκη έκφρασης",
+  "debug_add_to_watch": "Προσθήκη στην παρακολούθηση",
+  "debug_locals": "Τοπικές μεταβλητές",
+  "debug_watch": "Παρακολούθηση"
 }

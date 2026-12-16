@@ -7423,5 +7423,9 @@
   "ZipCode": "Mã bưu điện",
   "ZondaCrypto": "zondacrypto",
   "Zoomex": "Zoomex",
-  "cTrader": "cTrader"
+  "cTrader": "cTrader",
+  "debug_add_expression": "Thêm biểu thức",
+  "debug_add_to_watch": "Thêm vào danh sách theo dõi",
+  "debug_locals": "Biến cục bộ",
+  "debug_watch": "Theo dõi"
 }

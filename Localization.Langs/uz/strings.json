@@ -7423,5 +7423,9 @@
   "ZipCode": "Pochta indeksi",
   "ZondaCrypto": "zondacrypto",
   "Zoomex": "Zoomex",
-  "cTrader": "cTrader"
+  "cTrader": "cTrader",
+  "debug_add_expression": "Ifoda qo‘shish",
+  "debug_add_to_watch": "Kuzatuvga qo‘shish",
+  "debug_locals": "Mahalliy o‘zgaruvchilar",
+  "debug_watch": "Kuzatuv"
 }

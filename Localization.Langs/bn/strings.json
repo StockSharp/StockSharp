@@ -7423,5 +7423,9 @@
   "ZipCode": "পোস্টাল কোড",
   "ZondaCrypto": "zondacrypto",
   "Zoomex": "Zoomex",
-  "cTrader": "cTrader"
+  "cTrader": "cTrader",
+  "debug_add_expression": "রাশি যোগ করুন",
+  "debug_add_to_watch": "নজরদারিতে যোগ করুন",
+  "debug_locals": "স্থানীয় চলক",
+  "debug_watch": "নজরদারি"
 }

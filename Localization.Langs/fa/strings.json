@@ -7423,5 +7423,9 @@
   "ZipCode": "کد پستی",
   "ZondaCrypto": "zondacrypto",
   "Zoomex": "Zoomex",
-  "cTrader": "cTrader"
+  "cTrader": "cTrader",
+  "debug_add_expression": "افزودن عبارت",
+  "debug_add_to_watch": "افزودن به پایش",
+  "debug_locals": "متغیرهای محلی",
+  "debug_watch": "پایش"
 }

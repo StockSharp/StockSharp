@@ -7423,5 +7423,9 @@
   "ZipCode": "Kode Pos",
   "ZondaCrypto": "zondacrypto",
   "Zoomex": "Zoomex",
-  "cTrader": "cTrader"
+  "cTrader": "cTrader",
+  "debug_add_expression": "Tambah ekspresi",
+  "debug_add_to_watch": "Tambah menyang pantauan",
+  "debug_locals": "Variabel lokal",
+  "debug_watch": "Pantauan"
 }

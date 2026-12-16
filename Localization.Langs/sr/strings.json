@@ -7423,5 +7423,9 @@
   "ZipCode": "Поштански број",
   "ZondaCrypto": "zondacrypto",
   "Zoomex": "Zoomex",
-  "cTrader": "cTrader"
+  "cTrader": "cTrader",
+  "debug_add_expression": "Додај израз",
+  "debug_add_to_watch": "Додај у праћење",
+  "debug_locals": "Локалне променљиве",
+  "debug_watch": "Праћење"
 }

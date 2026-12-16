@@ -7423,5 +7423,9 @@
   "ZipCode": "CAP",
   "ZondaCrypto": "zondacrypto",
   "Zoomex": "Zoomex",
-  "cTrader": "cTrader"
+  "cTrader": "cTrader",
+  "debug_add_expression": "Aggiungi espressione",
+  "debug_add_to_watch": "Aggiungi a Espressioni",
+  "debug_locals": "Variabili locali",
+  "debug_watch": "Espressioni"
 }

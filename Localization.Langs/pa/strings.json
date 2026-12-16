@@ -7423,5 +7423,9 @@
   "ZipCode": "ਡਾਕ ਕੋਡ",
   "ZondaCrypto": "zondacrypto",
   "Zoomex": "Zoomex",
-  "cTrader": "cTrader"
+  "cTrader": "cTrader",
+  "debug_add_expression": "ਸਮੀਕਰਨ ਸ਼ਾਮਲ ਕਰੋ",
+  "debug_add_to_watch": "ਨਿਗਰਾਨੀ ਵਿੱਚ ਸ਼ਾਮਲ ਕਰੋ",
+  "debug_locals": "ਸਥਾਨਕ ਵੇਰੀਏਬਲ",
+  "debug_watch": "ਨਿਗਰਾਨੀ"
 }

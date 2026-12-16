@@ -7423,5 +7423,9 @@
   "ZipCode": "Cod poștal",
   "ZondaCrypto": "zondacrypto",
   "Zoomex": "Zoomex",
-  "cTrader": "cTrader"
+  "cTrader": "cTrader",
+  "debug_add_expression": "Adaugă expresie",
+  "debug_add_to_watch": "Adaugă la urmărire",
+  "debug_locals": "Variabile locale",
+  "debug_watch": "Urmărire"
 }

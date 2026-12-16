@@ -7423,5 +7423,9 @@
   "ZipCode": "Posta kodu",
   "ZondaCrypto": "zondacrypto",
   "Zoomex": "Zoomex",
-  "cTrader": "cTrader"
+  "cTrader": "cTrader",
+  "debug_add_expression": "İfade ekle",
+  "debug_add_to_watch": "İzlemeye ekle",
+  "debug_locals": "Yerel değişkenler",
+  "debug_watch": "İzleme"
 }

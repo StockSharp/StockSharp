@@ -7423,5 +7423,9 @@
   "ZipCode": "Zip code",
   "ZondaCrypto": "zondacrypto",
   "Zoomex": "Zoomex",
-  "cTrader": "cTrader"
+  "cTrader": "cTrader",
+  "debug_add_expression": "Magdagdag ng expression",
+  "debug_add_to_watch": "Idagdag sa pagsubaybay",
+  "debug_locals": "Mga lokal na variable",
+  "debug_watch": "Pagsubaybay"
 }
