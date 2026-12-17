@@ -2147,6 +2147,28 @@ public class AsyncExtensionsTests : BaseTestClass
 	#region ConnectAndDownloadAsync Tests
 
 	[TestMethod]
+	public async Task RecordingMessageAdapter_SubscriptionDoesNotInvalidateActiveReader()
+	{
+		using var adapter = new RecordingMessageAdapter();
+		await adapter.SendInMessageAsync(new ConnectMessage(), CancellationToken);
+
+		using var reader = adapter.InMessages.GetEnumerator();
+		IsTrue(reader.MoveNext());
+
+		var subscription = new MarketDataMessage
+		{
+			DataType2 = DataType.Ticks,
+			SecurityId = Helper.CreateSecurityId(),
+			IsSubscribe = true,
+			TransactionId = 1,
+		};
+		await adapter.SendInMessageAsync(subscription, CancellationToken);
+
+		IsFalse(reader.MoveNext());
+		AreSame(subscription, adapter.InMessages[1]);
+	}
+
+	[TestMethod]
 	public void ConnectAndDownloadAsync_NullAdapter_Throws()
 	{
 		IMessageAdapter adapter = null;
@@ -2246,13 +2268,13 @@ public class AsyncExtensionsTests : BaseTestClass
 		};
 
 		using var cts = new CancellationTokenSource();
-		var messages = new List<ExecutionMessage>();
+		var firstMessage = AsyncHelper.CreateTaskCompletionSource<ExecutionMessage>();
 
 		// Start enumeration in background
 		var enumerationTask = Task.Run(async () =>
 		{
 			await foreach (var msg in adapter.ConnectAndDownloadAsync<ExecutionMessage>(subscription).WithCancellation(cts.Token))
-				messages.Add(msg);
+				firstMessage.TrySetResult(msg);
 		}, CancellationToken);
 
 		// Wait for connect message
@@ -2279,8 +2301,8 @@ public class AsyncExtensionsTests : BaseTestClass
 			SubscriptionId = subId,
 		}, CancellationToken);
 
-		// Wait for message to be received
-		await Helper.WaitUntilAsync(() => messages.Count > 0, TimeSpan.FromSeconds(5), CancellationToken);
+		var received = await firstMessage.Task.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken);
+		received.TradePrice.AssertEqual(100);
 
 		// Cancel
 		cts.Cancel();

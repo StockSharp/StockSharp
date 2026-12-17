@@ -200,10 +200,7 @@ public class OfflineMessageAdapterTests : BaseTestClass
 		// Should receive connect message and ProcessSuspended
 		output.Count(m => m.Type == MessageTypes.Connect).AssertEqual(1);
 		output.Count(m => m.Type == MessageTypes.ProcessSuspended).AssertEqual(1);
-
-		// Clear for next check
-		output.Clear();
-		inner.InMessages.Clear();
+		inner.InMessages.Count.AssertEqual(0);
 
 		// Now process the suspended message that was sent back
 		var processSuspended = new ProcessSuspendedMessage(adapter);

@@ -2,16 +2,18 @@ namespace StockSharp.Tests;
 
 sealed class RecordingMessageAdapter : MessageAdapter
 {
+	private readonly CachedSynchronizedList<Message> _inMessages = [];
+
 	public RecordingMessageAdapter(IdGenerator transactionIdGenerator = null)
 		: base(transactionIdGenerator ?? new IncrementalIdGenerator())
 	{
 	}
 
-	public List<Message> InMessages { get; } = [];
+	public IReadOnlyList<Message> InMessages => _inMessages.Cache;
 
 	protected override ValueTask OnSendInMessageAsync(Message message, CancellationToken cancellationToken)
 	{
-		InMessages.Add(message);
+		_inMessages.Add(message);
 		return default;
 	}
 
