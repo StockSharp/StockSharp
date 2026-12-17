@@ -5625,7 +5625,7 @@
   "Section": "Секция",
   "Sections": "Секции",
   "SectionsDesc": "Доступные для торговли секции.",
-  "Securities": "Ценные бумаги",
+  "Securities": "Инструменты",
   "SecuritiesAndConnections": "Инструменты и подключения",
   "SecuritiesAssociations": "Ассоциации инструментов",
   "SecuritiesMismatch": "Новая заявка регистрируется по инструменту {0}. Старая зарегистрирована по {1}.",
