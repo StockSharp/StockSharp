@@ -1,7 +1,7 @@
 # StockSharp.Configuration
 
 `StockSharp.Configuration` is a .NET Standard library that centralizes various configuration facilities used by the StockSharp trading platform. It provides classes for storing application paths, loading settings, managing user credentials, and constructing message adapters.
-The assembly is titled **S#.Configuration** and described as "Configuration components."
+The assembly is titled **Configuration** and described as "Configuration components."
 
 
 ## Features

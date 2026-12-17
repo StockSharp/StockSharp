@@ -1,6 +1,6 @@
-# S#.Algo.Export
+# Algo.Export
 
-`S#.Algo.Export` is a module of the StockSharp trading platform responsible for exporting market data and trading information to a variety of external formats. The library converts incoming `Message` based data structures into files or databases so it can be consumed by third‑party tools.
+`Algo.Export` is a module of the StockSharp trading platform responsible for exporting market data and trading information to a variety of external formats. The library converts incoming `Message` based data structures into files or databases so it can be consumed by third‑party tools.
 
 ## Features
 

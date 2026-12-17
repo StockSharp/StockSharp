@@ -3,7 +3,7 @@
 // General Information about an assembly is controlled through the following 
 // set of attributes. Change these attribute values to modify the information
 // associated with an assembly.
-[assembly: AssemblyTitle("S#.Messages")]
+[assembly: AssemblyTitle("Messages")]
 [assembly: AssemblyDescription("Trading messages (register order, cancel order, subscribe market data etc.).")]
 
 // The following GUID is for the ID of the typelib if this project is exposed to COM

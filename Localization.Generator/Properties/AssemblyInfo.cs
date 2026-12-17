@@ -1,4 +1,4 @@
 ﻿using System.Reflection;
 
-[assembly: AssemblyTitle("S#.Localization generator")]
+[assembly: AssemblyTitle("Localization generator")]
 [assembly: AssemblyDescription("Localization generator.")]

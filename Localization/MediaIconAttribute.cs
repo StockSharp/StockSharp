@@ -3,7 +3,7 @@
 using Ecng.ComponentModel;
 
 /// <summary>
-/// Specify icon, located in S#.Media library.
+/// Specify icon, located in Media library.
 /// </summary>
 public class MediaIconAttribute : IconAttribute
 {
