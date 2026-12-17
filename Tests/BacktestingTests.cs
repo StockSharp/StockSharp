@@ -1258,9 +1258,16 @@ public class BacktestingTests : BaseTestClass
 			// A state message that changes nothing still has to take the state lock, and it comes from
 			// another thread here: it gets through only if the lock is not held while the error is reported.
 			var state = connector.State;
-			var probe = Task.Run(() => connector.SendOutMessageAsync(new EmulationStateMessage { State = state }, CancellationToken).AsTask());
+			// Start the clock only once the probe is running. A busy test worker pool is not a held lock.
+			using var started = new ManualResetEventSlim();
+			var probe = Task.Factory.StartNew(() =>
+			{
+				started.Set();
+				return connector.SendOutMessageAsync(new EmulationStateMessage { State = state }, CancellationToken).AsTask();
+			}, CancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default).Unwrap();
 
-			reports.Add((error.Message, probe.Wait(TimeSpan.FromSeconds(5))));
+			started.Wait(CancellationToken);
+			reports.Add((error.Message, probe.Wait(TimeSpan.FromSeconds(5), CancellationToken)));
 		};
 
 		var stopped = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
