@@ -1,5 +1,12 @@
 namespace StockSharp.Tests;
 
+using System.ComponentModel.DataAnnotations;
+using System.Security;
+
+using StockSharp.Localization;
+
+using DataType = StockSharp.Messages.DataType;
+
 /// <summary>
 /// The promises the base <see cref="MessageAdapter"/> makes to everyone who sends it a message,
 /// whatever the trading system behind it turns out to be: a request it cannot serve comes back as a
@@ -56,6 +63,76 @@ public class MessageAdapterTests : BaseTestClass
 
 		public override ValueTask<IMessageAdapter> CloneAsync(CancellationToken cancellationToken)
 			=> new(new TestAdapter());
+	}
+
+	private sealed class ValidatingAdapter() : MessageAdapter(new IncrementalIdGenerator()), IValidatableObject
+	{
+		[Display(Name = LocalizedStrings.ClientCodeKey, ResourceType = typeof(LocalizedStrings))]
+		public string ClientId { get; set; }
+
+		public long AccountId { get; set; }
+		public SecureString Token { get; set; }
+		public string ApiKey { get; set; }
+
+		IEnumerable<ValidationResult> IValidatableObject.Validate(ValidationContext validationContext)
+			=> this.ValidateRequired(a => a.ClientId).Concat(this.ValidateOneOf(a => a.Token, a => a.ApiKey));
+	}
+
+	[TestMethod]
+	public void ValidateRequired_ChecksTheCurrentAdapterAndSkipsDisabledSettings()
+	{
+		using var first = new ValidatingAdapter();
+		using var second = new ValidatingAdapter { AccountId = 42 };
+
+		var error = first.ValidateRequired(a => a.AccountId, null).Single();
+		AreEqual(nameof(first.AccountId), error.MemberNames.Single());
+		IsEmpty(second.ValidateRequired(a => a.AccountId, null).ToArray());
+
+		first.AccountId = 1;
+		IsEmpty(first.ValidateRequired(a => a.AccountId).ToArray());
+	}
+
+	[TestMethod]
+	public void ValidateRequired_RejectsIndirectPropertyAccess()
+	{
+		using var adapter = new ValidatingAdapter();
+		using var other = new ValidatingAdapter();
+
+		Throws<ArgumentException>(() => adapter.ValidateRequired(a => a.ClientId.Length).ToArray());
+		Throws<ArgumentException>(() => adapter.ValidateRequired(a => other.ClientId).ToArray());
+	}
+
+	[TestMethod]
+	[Timeout(10000, CooperativeCancellation = true)]
+	public async Task ValidateConnection_ReportsAllMissingSettingsInOneReply()
+	{
+		using var adapter = new ValidatingAdapter { ClientId = "  ", Token = new SecureString() };
+		var replies = new List<Message>();
+		adapter.NewOutMessageAsync += (message, _) => { replies.Add(message); return default; };
+
+		IsFalse(await adapter.ValidateConnectionAsync(CancellationToken));
+
+		var response = (ConnectMessage)replies.Single();
+		IsInstanceOfType<ValidationException>(response.Error);
+		var error = (ValidationException)response.Error;
+		IsTrue(error.Message.Contains(LocalizedStrings.ParameterIsEmptyParams.Put(LocalizedStrings.ClientCode)));
+		IsTrue(error.Message.Contains(LocalizedStrings.OR));
+		IsTrue(error.ValidationResult.MemberNames.SequenceEqual([nameof(adapter.ClientId), nameof(adapter.Token), nameof(adapter.ApiKey)]));
+		IsNull(error.Value);
+	}
+
+	[TestMethod]
+	[Timeout(10000, CooperativeCancellation = true)]
+	public async Task ValidateConnection_AllowsEitherCredentialWithoutSendingAReply()
+	{
+		using var adapter = new ValidatingAdapter { ClientId = "client", ApiKey = "test-key" };
+		adapter.NewOutMessageAsync += (_, _) => { Fail("A valid configuration should not send a connection reply."); return default; };
+
+		IsTrue(await adapter.ValidateConnectionAsync(CancellationToken));
+
+		adapter.ApiKey = null;
+		adapter.Token = "test-token".Secure();
+		IsTrue(await adapter.ValidateConnectionAsync(CancellationToken));
 	}
 
 	private static (TestAdapter adapter, List<Message> output) CreateSut()

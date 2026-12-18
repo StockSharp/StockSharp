@@ -1,5 +1,8 @@
 namespace StockSharp.Messages;
 
+using System.Linq.Expressions;
+using System.Security;
+
 using Ecng.Reflection;
 
 /// <summary>
@@ -1218,6 +1221,106 @@ public static partial class Extensions
 			throw new ArgumentNullException(nameof(item));
 
 		return item.TradeVolume != null;
+	}
+
+	private static class SettingGetters<TAdapter>
+	{
+		public static readonly SynchronizedDictionary<PropertyInfo, Func<TAdapter, object>> Cache = [];
+	}
+
+	private static PropertyInfo GetMissingSetting<TAdapter>(TAdapter adapter, Expression<Func<TAdapter, object>> setting)
+	{
+		// A disabled channel has no required setting.
+		if (setting is null)
+			return null;
+
+		// Boxing a value type wraps the property access in a conversion.
+		var body = setting.Body is UnaryExpression { NodeType: ExpressionType.Convert, Method: null } convert
+			? convert.Operand
+			: setting.Body;
+
+		if (body is not MemberExpression { Member: PropertyInfo property } member || member.Expression != setting.Parameters[0])
+			throw new ArgumentException(LocalizedStrings.InvalidValue, nameof(setting));
+
+		var getter = SettingGetters<TAdapter>.Cache.SafeAdd(property, _ => setting.Compile());
+		var missing = getter(adapter) switch
+		{
+			null => true,
+			string text => text.IsEmptyOrWhiteSpace(),
+			SecureString secret => secret.IsEmpty(),
+			long id => id <= 0,
+			_ => false,
+		};
+
+		return missing ? property : null;
+	}
+
+	/// <summary>
+	/// Check the required settings for the selected connection mode.
+	/// </summary>
+	/// <typeparam name="TAdapter">Adapter type.</typeparam>
+	/// <param name="adapter">Adapter whose settings to check.</param>
+	/// <param name="settings">Direct property selectors. Null entries are skipped for disabled channels.</param>
+	/// <returns>One localized validation error per missing setting.</returns>
+	public static IEnumerable<ValidationResult> ValidateRequired<TAdapter>(this TAdapter adapter, params Expression<Func<TAdapter, object>>[] settings)
+		where TAdapter : IMessageAdapter
+	{
+		ArgumentNullException.ThrowIfNull(adapter);
+		ArgumentNullException.ThrowIfNull(settings);
+
+		foreach (var setting in settings)
+		{
+			if (GetMissingSetting(adapter, setting) is { } property)
+				yield return new(LocalizedStrings.ParameterIsEmptyParams.Put(property.GetDisplayName(property.Name)), [property.Name]);
+		}
+	}
+
+	/// <summary>
+	/// Check that at least one of two alternative connection settings is present.
+	/// </summary>
+	/// <typeparam name="TAdapter">Adapter type.</typeparam>
+	/// <param name="adapter">Adapter whose settings to check.</param>
+	/// <param name="first">First property selector.</param>
+	/// <param name="second">Second property selector.</param>
+	/// <returns>A localized validation error naming both settings if both are missing.</returns>
+	public static IEnumerable<ValidationResult> ValidateOneOf<TAdapter>(this TAdapter adapter,
+		Expression<Func<TAdapter, object>> first, Expression<Func<TAdapter, object>> second)
+		where TAdapter : IMessageAdapter
+	{
+		ArgumentNullException.ThrowIfNull(adapter);
+
+		if (GetMissingSetting(adapter, first) is { } a && GetMissingSetting(adapter, second) is { } b)
+		{
+			var label = $"{a.GetDisplayName(a.Name)} {LocalizedStrings.OR} {b.GetDisplayName(b.Name)}";
+			yield return new(LocalizedStrings.ParameterIsEmptyParams.Put(label), [a.Name, b.Name]);
+		}
+	}
+
+	/// <summary>
+	/// Validate the adapter settings before creating a connection and report any errors in a single <see cref="ConnectMessage"/>.
+	/// </summary>
+	/// <typeparam name="TAdapter">Adapter that defines the validation rules.</typeparam>
+	/// <param name="adapter">Adapter about to connect.</param>
+	/// <param name="cancellationToken">Token to cancel delivery of the response.</param>
+	/// <returns><see langword="true"/> if the adapter can proceed, or <see langword="false"/> if a failure was reported.</returns>
+	public static async ValueTask<bool> ValidateConnectionAsync<TAdapter>(this TAdapter adapter, CancellationToken cancellationToken)
+		where TAdapter : IMessageAdapter, IValidatableObject
+	{
+		ArgumentNullException.ThrowIfNull(adapter);
+
+		var errors = adapter.Validate(new(adapter)).ToArray();
+
+		if (errors.Length == 0)
+			return true;
+
+		// Keep credential values out of the exception.
+		var result = new ValidationResult(errors.Select(e => e.ErrorMessage).JoinN(), errors.SelectMany(e => e.MemberNames));
+		await adapter.SendOutMessageAsync(new ConnectMessage
+		{
+			Error = new ValidationException(result, null, null),
+		}, cancellationToken);
+
+		return false;
 	}
 
 	/// <summary>
