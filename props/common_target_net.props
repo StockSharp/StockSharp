@@ -3,7 +3,6 @@
   <PropertyGroup>
     <StockSharpTargets Condition="'$(StockSharpTargets)' == ''">$(NetTfm)</StockSharpTargets>
     <TargetFrameworks>$(StockSharpTargets)</TargetFrameworks>
-
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
 </Project>
