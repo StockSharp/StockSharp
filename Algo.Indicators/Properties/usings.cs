@@ -14,11 +14,8 @@ global using Ecng.ComponentModel;
 global using Ecng.Logging;
 global using Ecng.Linq;
 global using Ecng.IO;
-#if NET7_0_OR_GREATER
+
 global using DecimalBuffer = Ecng.Collections.NumericCircularBufferEx<decimal>;
-#else
-global using DecimalBuffer = Ecng.Collections.CircularBufferEx<decimal>;
-#endif
 
 global using StockSharp.Localization;
 global using StockSharp.Messages;

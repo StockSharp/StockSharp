@@ -20,7 +20,7 @@ The library defines messages for all major trading activities:
 - **Portfolio and Positions** – [`PortfolioMessage`](PortfolioMessage.cs), [`PortfolioLookupMessage`](PortfolioLookupMessage.cs) and [`PositionChangeMessage`](PositionChangeMessage.cs).
 - **Service Messages** – [`TimeMessage`](TimeMessage.cs), [`NewsMessage`](NewsMessage.cs), [`ErrorMessage`](ErrorMessage.cs) and others.
 
-The project targets **.NET Standard 2.0** and **.NET 6.0** for cross-platform compatibility.
+The project targets **.NET 10**.
 
 ## Usage Example
 

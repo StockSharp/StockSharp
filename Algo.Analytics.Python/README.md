@@ -8,7 +8,7 @@ The examples demonstrate how to analyse market data and visualize the results us
 
 ## Requirements
 
-- .NET 6 or higher
+- .NET 10 or higher
 - [IronPython 3](https://ironpython.net/) (the scripts are tested with version 3.4.2)
 - StockSharp packages, including `StockSharp.Algo.Analytics`
 

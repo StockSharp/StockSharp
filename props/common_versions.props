@@ -2,11 +2,9 @@
   <PropertyGroup>
     <NetVer>10</NetVer>
     <NetTfm>net$(NetVer).0</NetTfm>
-    <NetOldVer>6</NetOldVer>
-    <NetOldTfm>net$(NetOldVer).0</NetOldTfm>
   </PropertyGroup>
 
-  <PropertyGroup Condition="$(TargetFramework.StartsWith('netstandard')) OR $(TargetFramework.StartsWith('$(NetOldTfm)'))">
+  <PropertyGroup Condition="$(TargetFramework.StartsWith('netstandard'))">
     <LangVersion>13.0</LangVersion>
     <MsExtensionsVer>8.*</MsExtensionsVer>
     <MsCodeAnalysisVer>5.0.*</MsCodeAnalysisVer>

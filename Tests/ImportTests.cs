@@ -6,13 +6,7 @@ using StockSharp.Algo.Import;
 [TestClass]
 public class ImportTests : BaseTestClass
 {
-	private static readonly TimeSpan _1mcs = TimeSpan.
-#if NET9_0_OR_GREATER
-		FromMicroseconds(1)
-#else
-		FromTicks(TimeHelper.TicksPerMicrosecond)
-#endif
-	;
+	private static readonly TimeSpan _1mcs = TimeSpan.FromMicroseconds(1);
 
 	// A known day for the storage roundtrips below: "the right date" cannot be asserted at all when the
 	// generated data lands on whatever day the run happens to start.

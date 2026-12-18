@@ -6,11 +6,11 @@
 
 These scripts are examples for the Hydra analytics feature. Refer to the [documentation](https://doc.stocksharp.com/en/topics/hydra/analytics.html) for more information.
 
-The project is distributed as a .NET 6 library and references the core `Algo.Analytics` project as well as `MathNet.Numerics.FSharp` for numerical calculations.
+The project is distributed as a .NET 10 library and references the core `Algo.Analytics` project as well as `MathNet.Numerics.FSharp` for numerical calculations.
 
 ## Project Structure
 
-- **Algo.Analytics.FSharp.fsproj** – F# project file targeting .NET 6.
+- **Algo.Analytics.FSharp.fsproj** – F# project file targeting .NET 10.
 - **EmptyAnalyticsScript.fs** – template for custom analytics.
 - **PriceVolumeScript.fs** – plots volume distribution by price levels.
 - **IndicatorScript.fs** – demonstrates using the Rate Of Change indicator.

@@ -4,9 +4,7 @@ using System.Text;
 
 using Newtonsoft.Json;
 
-#if NET10_0_OR_GREATER
 using NuGet.Configuration;
-#endif
 
 /// <summary>
 /// System paths.
@@ -66,16 +64,8 @@ public static class Paths
 	/// <returns>Path to NuGet global packages folder.</returns>
 	public static string GetNuGetGlobalPackagesFolder()
 	{
-#if NET10_0_OR_GREATER
 		var settings = Settings.LoadDefaultSettings(null);
 		return SettingsUtility.GetGlobalPackagesFolder(settings);
-#else
-		var nugetPackages = Environment.GetEnvironmentVariable("NUGET_PACKAGES");
-		if (!nugetPackages.IsEmpty())
-			return nugetPackages;
-
-		return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nuget", "packages");
-#endif
 	}
 
 	/// <summary>

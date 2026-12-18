@@ -36,11 +36,7 @@ public static class CodeExtensions
 			"System.Collections",
 			"System.Drawing.Primitives",
 			"System.Runtime.InteropServices",
-#if NET10_0_OR_GREATER
 			"System.Linq.AsyncEnumerable",
-#else
-			"Ecng.Linq",
-#endif
 			"Ecng.Common",
 			"Ecng.Collections",
 			"Ecng.ComponentModel",

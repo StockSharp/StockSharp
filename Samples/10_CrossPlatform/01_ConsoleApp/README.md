@@ -2,12 +2,12 @@
 
 ## Overview
 
-This console application demonstrates the use of StockSharp, a trading and algorithmic trading platform, to connect to different trading services using cross-platform connectors. It specifically shows how connectors, built on .NET Core, can operate across various environments. This example uses the Binance connector as a case study, highlighting the flexibility of StockSharp in a console application setting to maintain cross-platform compatibility (as opposed to WPF, which is not cross-platform).
+This console application demonstrates the use of StockSharp, a trading and algorithmic trading platform, to connect to different trading services using cross-platform connectors. It specifically shows how connectors, built on .NET, can operate across various environments. This example uses the Binance connector as a case study, highlighting the flexibility of StockSharp in a console application setting to maintain cross-platform compatibility (as opposed to WPF, which is not cross-platform).
 
 ## Prerequisites
 
-- .NET 6 or later
-- Visual Studio or any compatible .NET Core IDE
+- .NET 10 SDK
+- Visual Studio or another IDE that supports .NET 10
 - An active internet connection to connect to trading services
 - Binance account credentials (API Key and Secret)
 

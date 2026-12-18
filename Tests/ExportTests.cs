@@ -110,7 +110,6 @@ public class ExportTests : BaseTestClass
 		await Do("json", f => new JsonExporter(dataType, f));
 		await Do("xlsx", f => new ExcelExporter(ServicesRegistry.ExcelProvider, dataType, f, () => { }));
 
-#if NET10_0_OR_GREATER
 		// A depth is written as one row per quote, every other message as a single row.
 		static int toDbRows(TValue value)
 			=> value is QuoteChangeMessage depth ? depth.ToTimeQuotes().Count() : 1;
@@ -150,7 +149,6 @@ public class ExportTests : BaseTestClass
 		};
 		var (dbCount, dbLastTime) = await dbExporter.Export(dbArr.ToAsyncEnumerable(), token);
 		validateResult(dbArr, dbCount, dbLastTime, "DB");
-#endif
 	}
 
 	// Export runs under the invariant culture (BaseExporter.Export), so an expected cell has to be
@@ -1161,7 +1159,6 @@ public class ExportTests : BaseTestClass
 		}
 	}
 
-#if NET10_0_OR_GREATER
 	/// <summary>
 	/// Every format test carries a database leg that writes to a real server named by a secret. A
 	/// machine that was never given one cannot answer whether the exporter writes correct rows, and
@@ -1191,7 +1188,6 @@ public class ExportTests : BaseTestClass
 		// same failure arrives as a stack trace inside a writer and reads like a bug in the export.
 		await connection.VerifyAsync(CancellationToken);
 	}
-#endif
 
 	private static DatabaseExporter CreateDbExporter(RecordingDatabaseProvider provider, DataType dataType)
 		=> new(provider, dataType, new DatabaseConnectionPair { Provider = "recording", ConnectionString = "recording" });

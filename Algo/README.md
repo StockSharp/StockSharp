@@ -2,7 +2,7 @@
 
 ## Overview
 
-StockSharp.Algo is the core algorithmic trading library used throughout the StockSharp platform. It provides the building blocks for creating trading bots, managing market data, handling order routing, and simulating strategies against historical data. The library targets **.NET 6.0** and can be used in desktop, server, or cloud applications.
+StockSharp.Algo is the core algorithmic trading library used throughout the StockSharp platform. It provides the building blocks for creating trading bots, managing market data, handling order routing, and simulating strategies against historical data. The library targets **.NET 10** and can be used in desktop, server, or cloud applications.
 
 ## Features
 
