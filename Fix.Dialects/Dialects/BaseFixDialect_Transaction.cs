@@ -210,6 +210,7 @@ partial class BaseFixDialect
 		var posMsg = new PositionChangeMessage
 		{
 			PortfolioName = account,
+			LimitType = limit,
 			ServerTime = transactTime ?? sendingTime,
 			ClientCode = clientCode,
 			StrategyId = strategyId,
@@ -275,6 +276,7 @@ partial class BaseFixDialect
 				{
 					PortfolioName = account,
 					ClientCode = clientCode,
+					Currency = currency,
 					OriginalTransactionId = posReqId ?? 0,
 				};
 			}
@@ -306,7 +308,6 @@ partial class BaseFixDialect
 				SecurityCode = symbol,
 				BoardCode = GetBoardCode(exDestination, securityExchange, tradingSessionId),
 			};
-			posMsg.LimitType = limit;
 			posMsg.OriginalTransactionId = posReqId ?? 0;
 
 			foreach (var position in positions)
@@ -689,18 +690,18 @@ partial class BaseFixDialect
 		if (report is null)
 			throw new ArgumentNullException(nameof(report));
 
-		condition = null;
-
-		switch (report.OrdType)
+		var type = report.OrdType switch
 		{
-			case OrdType.Limit:
-				return OrderTypes.Limit;
-			case OrdType.Market:
-				return OrderTypes.Market;
-			default:
-				condition = new FixOrderCondition { StopLoss = report.StopPx, TakeProfit = report.TakeProfit };
-				return OrderTypes.Conditional;
-		}
+			OrdType.Limit => OrderTypes.Limit,
+			OrdType.Market => OrderTypes.Market,
+			_ => OrderTypes.Conditional,
+		};
+
+		condition = type == OrderTypes.Conditional || report.StopPx != null || report.TakeProfit != null
+			? new FixOrderCondition { StopLoss = report.StopPx, TakeProfit = report.TakeProfit }
+			: null;
+
+		return type;
 	}
 
 	/// <summary>

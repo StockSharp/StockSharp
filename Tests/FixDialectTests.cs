@@ -132,6 +132,76 @@ public class FixDialectTests : BaseTestClass
 			Volume = 100,
 		};
 
+	[TestMethod]
+	[CLSCompliant(false)]
+	[DataRow(OrdType.Limit, OrderTypes.Limit)]
+	[DataRow(OrdType.Market, OrderTypes.Market)]
+	[DataRow(OrdType.Stop, OrderTypes.Conditional)]
+	public async Task Dialect_ExecutionReport_PreservesProtectivePrices(char ordType, OrderTypes expected)
+	{
+		CreateDialect();
+		await SendAsync(CreateRegister(1001));
+
+		Feed(FixMessages.ExecutionReport, 1, $"150={ExecType.New}|39={OrdStatus.New}|11=1001|37=ORD-9|55=AAPL|100=NYSE|54={Side.Buy}|38=100|151=100|40={ordType}|{(int)FixTags.StopPx}=145.25|{(int)FixTags.TakeProfit}=160.75|60={_transactTime}|");
+
+		var ack = (ExecutionMessage)(await ReadNextAsync()).Single();
+		AreEqual(expected, ack.OrderType);
+		IsInstanceOfType<FixOrderCondition>(ack.Condition);
+		var condition = (FixOrderCondition)ack.Condition;
+		AreEqual(145.25m, condition.StopLoss);
+		AreEqual(160.75m, condition.TakeProfit);
+	}
+
+	[TestMethod]
+	[CLSCompliant(false)]
+	[DataRow(OrderTypes.Limit, OrdType.Limit)]
+	[DataRow(OrderTypes.Market, OrdType.Market)]
+	public async Task Dialect_ProtectivePrices_PreserveEntryType(OrderTypes type, char expected)
+	{
+		CreateDialect();
+
+		var entry = CreateRegister(1001);
+		entry.OrderType = type;
+		entry.Condition = new FixOrderCondition { StopLoss = 145m, TakeProfit = 160m };
+
+		await SendAsync(entry);
+		await SendAsync(new OrderReplaceMessage
+		{
+			TransactionId = 1002,
+			OriginalTransactionId = entry.TransactionId,
+			SecurityId = entry.SecurityId,
+			Side = entry.Side,
+			OrderType = type,
+			Price = entry.Price,
+			Volume = entry.Volume,
+			Condition = entry.Condition,
+		});
+
+		var orders = Written();
+		AreEqual(2, orders.Length);
+
+		foreach (var order in orders)
+		{
+			AreEqual(expected.ToString(), Tag(order, FixTags.OrdType));
+			AreEqual("145", Tag(order, FixTags.StopPx));
+			AreEqual("160", Tag(order, FixTags.TakeProfit));
+		}
+	}
+
+	[TestMethod]
+	public async Task MoneyPositionPreservesSettlementAndCurrency()
+	{
+		CreateDialect();
+		Feed(FixMessages.PositionReport, 1, $"1=TEST|55=MONEY|15=USD|{(int)FixTags.AcctIDSource}={(int)TPlusLimits.T1}|{(int)FixTags.NoPosAmt}=0|");
+
+		var messages = await ReadNextAsync();
+		var money = messages.OfType<PositionChangeMessage>().Single();
+		money.SecurityId.AssertEqual(SecurityId.Money);
+		money.LimitType.AssertEqual((TPlusLimits?)TPlusLimits.T1);
+		money.Changes[PositionChangeTypes.Currency].AssertEqual(CurrencyTypes.USD);
+		messages.OfType<PortfolioMessage>().Single().Currency.AssertEqual((CurrencyTypes?)CurrencyTypes.USD);
+	}
+
 	#region Transaction correlation
 
 	/// <summary>

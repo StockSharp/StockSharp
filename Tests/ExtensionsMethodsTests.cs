@@ -1233,6 +1233,18 @@ public class ExtensionsMethodsTests : BaseTestClass
 	}
 
 	[TestMethod]
+	[DataRow("GLD", CurrencyTypes.XAU)]
+	[DataRow("SLV", CurrencyTypes.XAG)]
+	[DataRow("PLT", CurrencyTypes.XPT)]
+	[DataRow("PLD", CurrencyTypes.XPD)]
+	public void FromMicexCurrencyName_PreciousMetals(string name, CurrencyTypes expected)
+	{
+		var (currency, error) = name.FromMicexCurrencyName();
+		error.AssertNull();
+		currency.AssertEqual(expected);
+	}
+
+	[TestMethod]
 	public void FromMicexCurrencyName_IsoCode_ReturnsSameCurrency()
 	{
 		"USD".FromMicexCurrencyName().currency.AssertEqual(CurrencyTypes.USD);

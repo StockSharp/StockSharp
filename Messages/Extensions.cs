@@ -2366,11 +2366,14 @@ public static partial class Extensions
 
 		try
 		{
-			// MICEX names the rouble in more than one way, and only one of them is the ISO code the enum
-			// carries, so the others are mapped here rather than left to fail parsing.
+			// QUIK uses exchange codes for the rouble and precious metals.
 			return (name switch
 			{
 				"SUR" or "RUR" => CurrencyTypes.RUB,
+				"GLD" => CurrencyTypes.XAU,
+				"SLV" => CurrencyTypes.XAG,
+				"PLT" => CurrencyTypes.XPT,
+				"PLD" => CurrencyTypes.XPD,
 				_ => name.To<CurrencyTypes>(),
 			}, null);
 		}

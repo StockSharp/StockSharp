@@ -569,7 +569,11 @@ public static partial class Extensions
 		if (message == null)
 			throw new ArgumentNullException(nameof(message));
 
-		var condition = message.Condition as FixOrderCondition;
+		// SL and TP attached to a market or limit entry protect the position after it opens.
+		// Only a conditional or unspecified order can take its entry type from the condition.
+		var condition = message.OrderType is OrderTypes.Market or OrderTypes.Limit
+			? null
+			: message.Condition as FixOrderCondition;
 
 		switch (condition?.Type)
 		{
@@ -925,6 +929,31 @@ public static partial class Extensions
 	public static string ToSecurityType(this OrderMessage message)
 	{
 		return message.SecurityType?.ToFix();
+	}
+
+	/// <summary>
+	/// Convert a public trade to a market data entry.
+	/// </summary>
+	public static MDEntry ToTradeEntry(this ExecutionMessage tick)
+	{
+		if (tick is null)
+			throw new ArgumentNullException(nameof(tick));
+
+		return new()
+		{
+			Type = MDEntryType.Trade,
+			EntryId = tick.TradeId.To<string>(),
+			Price = tick.TradePrice,
+			Size = tick.TradeVolume,
+			Originator = tick.OriginSide?.ToFix(),
+			TickDirection = tick.IsUpTick?.ToTickDir(),
+			NumberOfOrders = tick.OpenInterest,
+			Currency = tick.Currency,
+			Time = tick.ServerTime,
+			Yield = tick.Yield,
+			Buyer = tick.OrderBuyId?.ToString(),
+			Seller = tick.OrderSellId?.ToString(),
+		};
 	}
 
 	/// <summary>
