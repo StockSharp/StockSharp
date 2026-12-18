@@ -14,8 +14,8 @@ This file only covers what is specific to this repository.
 
 ## Build, test, run
 
-Targets **.NET 10** (`net10.0`, primary) and **.NET 6** (`net6.0`, legacy); both SDKs are
-installed in CI. There are three solutions plus a separate one for samples:
+The core targets **.NET 10** (`net10.0`). Source generators target `netstandard2.0`.
+There are three solutions plus a separate one for samples:
 
 | File | What it contains |
 |---|---|
