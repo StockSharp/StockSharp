@@ -25,6 +25,7 @@ public class RandomDiagramElementTests : BaseTestClass
 		int IRandomProvider.Next(int min, int max) => min + (int)(Take() * (max - min));
 		long IRandomProvider.NextLong(long min, long max) => min + (long)(Take() * (max - min));
 		double IRandomProvider.NextDouble() => Take();
+		float IRandomProvider.NextSingle() => (float)Take();
 		void IRandomProvider.NextBytes(byte[] buffer) => throw new NotSupportedException();
 	}
 

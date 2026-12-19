@@ -38,6 +38,7 @@ public class OptimizerTests : BaseTestClass
 		int IRandomProvider.Next(int min, int max) => min + (int)((max - min) * fraction);
 		long IRandomProvider.NextLong(long min, long max) => min + (long)((max - min) * fraction);
 		double IRandomProvider.NextDouble() => fraction;
+		float IRandomProvider.NextSingle() => (float)fraction;
 		void IRandomProvider.NextBytes(byte[] buffer) => throw new NotSupportedException();
 	}
 

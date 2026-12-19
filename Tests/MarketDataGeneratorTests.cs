@@ -802,6 +802,7 @@ public class MarketDataGeneratorTests : BaseTestClass
 
 		long IRandomProvider.NextLong(long min, long max) => min;
 		double IRandomProvider.NextDouble() => 0d;
+		float IRandomProvider.NextSingle() => 0f;
 		void IRandomProvider.NextBytes(byte[] buffer) => throw new NotSupportedException();
 	}
 
