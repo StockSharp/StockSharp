@@ -539,10 +539,16 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 		=> Param(new StrategyParam<T>(id, initialValue)).SetBasic(true);
 
 	/// <summary>
-	/// Current profit-loss.
+	/// Realized and unrealized profit and loss before commission.
 	/// </summary>
 	[Browsable(false)]
 	public decimal PnL => PnLManager.GetPnL();
+
+	/// <summary>
+	/// Change in equity after commission, including open positions.
+	/// </summary>
+	[Browsable(false)]
+	public decimal NetPnL => TraderHelper.GetNetPnL(PnL, Commission);
 
 	/// <summary>
 	/// The last error that occurred in the strategy.
@@ -1149,6 +1155,7 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 	private void RaisePnLChanged(DateTime eventTime)
 	{
 		this.Notify(nameof(PnL));
+		this.Notify(nameof(NetPnL));
 		PnLChanged?.Invoke();
 
 		var subscription = Subscriptions.Subscriptions.FirstOrDefault(s => s.SubscriptionMessage is PortfolioLookupMessage) ?? PortfolioLookup;
@@ -1177,14 +1184,14 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 
 	private void ObservePnL(DateTime eventTime)
 	{
+		StatisticManager.AddPnL(((IStrategyHost)this).CurrentTime, PnL, Commission);
 		RaisePnLChanged(eventTime);
-
-		StatisticManager.AddPnL(((IStrategyHost)this).CurrentTime, PnLManager.GetPnL(), Commission);
 	}
 
 	private void RaiseCommissionChanged()
 	{
 		this.Notify(nameof(Commission));
+		this.Notify(nameof(NetPnL));
 		CommissionChanged?.Invoke();
 	}
 
@@ -1400,6 +1407,11 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 
 	private async ValueTask OnEngineStateChangedAsync(ProcessStates state, CancellationToken cancellationToken)
 	{
+		// The last market update can arrive between periodic PnL notifications.
+		// Consumers detach on Stopped and the stop hook can dispose the strategy.
+		if (state == ProcessStates.Stopped && (((IStrategyHost)this).HasPositions || Commission is not null || PnL != 0m))
+			ObservePnL(((IStrategyHost)this).CurrentTime);
+
 		if (state == ProcessStates.Stopping)
 		{
 			if (UnsubscribeOnStop)
@@ -1564,7 +1576,8 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 	{
 		var manager = StatisticManager;
 
-		if (Portfolio?.CurrentValue is decimal beginValue)
+		// In a replay the initial deposit can be known before the first portfolio update.
+		if ((Portfolio?.CurrentValue ?? Portfolio?.BeginValue) is decimal beginValue)
 		{
 			foreach (var p in manager.Parameters.OfType<IBeginValueStatisticParameter>())
 				p.BeginValue = beginValue;

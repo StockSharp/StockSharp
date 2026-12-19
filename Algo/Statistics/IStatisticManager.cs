@@ -16,8 +16,8 @@ public interface IStatisticManager : IAsyncPersistable, IDisposable
 	/// To add the new profit-loss value.
 	/// </summary>
 	/// <param name="time">The change time <paramref name="pnl" />.</param>
-	/// <param name="pnl">New profit-loss value.</param>
-	/// <param name="commission">Commission.</param>
+	/// <param name="pnl">Realized plus unrealized profit and loss before commission.</param>
+	/// <param name="commission">Cumulative commission at the same instant.</param>
 	void AddPnL(DateTime time, decimal pnl, decimal? commission);
 
 	/// <summary>

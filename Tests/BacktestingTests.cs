@@ -123,7 +123,7 @@ public class BacktestingTests : BaseTestClass
 
 			var run = new FullMonthRun(connector, strategy);
 
-			var tcs = new TaskCompletionSource<bool>();
+			var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 			connector.StateChanged2 += state =>
 			{
 				if (state == ChannelStates.Stopped)
@@ -157,6 +157,7 @@ public class BacktestingTests : BaseTestClass
 			}
 
 			run.FinalSubscriptionCount = connector.Subscriptions.Count();
+			await strategy.StopAsync(cancellationToken);
 			run.Complete();
 
 			return run;
@@ -183,7 +184,7 @@ public class BacktestingTests : BaseTestClass
 		/// <summary>
 		/// Snapshot of one PnLReceived2 notification.
 		/// </summary>
-		public readonly record struct PnLEvent(DateTime Time, decimal Realized, decimal? Unrealized);
+		public readonly record struct PnLEvent(DateTime Time, decimal Realized, decimal? Unrealized, decimal? Commission);
 
 		private readonly Lock _sync = new();
 
@@ -248,7 +249,7 @@ public class BacktestingTests : BaseTestClass
 
 			strategy.OwnTradeReceived += (sub, trade) => Record(_ownTradeTimes, trade.Trade.ServerTime);
 
-			strategy.PnLReceived2 += (s, pf, time, realized, unrealized, commission) => Record(_pnlEvents, new PnLEvent(time, realized, unrealized));
+			strategy.PnLReceived2 += (s, pf, time, realized, unrealized, commission) => Record(_pnlEvents, new PnLEvent(time, realized, unrealized, commission));
 
 			// Position entities are reused and re-valued, so the value is taken at event time.
 			strategy.PositionReceived += (s, pos) => Record(_positionValues, pos.CurrentValue ?? 0);
@@ -2237,52 +2238,21 @@ public class BacktestingTests : BaseTestClass
 		var run = await GetFullMonthRunAsync();
 		var strategy = run.Strategy;
 
-		// PnLReceived2 reports (realized, unrealized) snapshots; strategy.PnL == realized + unrealized
-		// (see TraderHelper.GetPnL). The realized component changes only on fills, and every fill with
-		// non-zero PnL raises PnLReceived2 (Strategy.OnConnectorOwnTradeReceived), so the realized value
-		// of the LAST event is the final realized PnL and is event-synced (deterministic). The
-		// unrealized component, however, is marked-to-market on every incoming market message
-		// (PnLManager.ProcessMessage on each tick/candle/quote) while PnLReceived2 is throttled by
-		// UnrealizedPnLInterval (1 min) and only fires when Positions.Any(); so the unrealized value of
-		// the last event is frozen at that event's price and keeps drifting afterwards. Track both
-		// components separately rather than only the combined total.
-		var pnlEvents = run.PnLEvents;
-		var pnlChanges = pnlEvents.Select(e => e.Realized + (e.Unrealized ?? 0)).ToList();
-		var lastReportedRealized = pnlEvents.Count == 0 ? 0m : pnlEvents[^1].Realized;
-		var lastReportedTotal = pnlEvents.Count == 0 ? 0m : pnlEvents[^1].Realized + (pnlEvents[^1].Unrealized ?? 0);
+		IsTrue(strategy.MyTrades.Any(), "Expected fills during the full-month backtest.");
+		IsTrue(run.PnLEvents.Count > 0, "Expected profit updates during the backtest.");
 
-		var tradeCount = strategy.MyTrades.Count();
-		Console.WriteLine($"Trades: {tradeCount}, PnL events: {pnlChanges.Count}, Final PnL: {strategy.PnL}");
-
-		// The full-month SMA strategy is expected to trade; guard so the oracle is not vacuous.
-		IsTrue(tradeCount > 0, "Expected trades so PnL movement can be verified");
-
-		// Once trades occur there MUST be at least one PnL event - the previous code skipped this
-		// check entirely when no trades happened, masking a regression that drops PnL events.
-		IsTrue(pnlChanges.Count > 0, "Expected PnL changes when trades occurred");
-
+		// The last quote can arrive between periodic updates. Once the strategy stops,
+		// the final event and the report must include that quote and the same fees.
+		var last = run.PnLEvents[^1];
 		var manager = strategy.PnLManager;
+		AreEqual(manager.RealizedPnL, last.Realized);
+		AreEqual(manager.UnrealizedPnL, last.Unrealized);
+		AreEqual(strategy.Commission, last.Commission);
+		AreEqual(manager.RealizedPnL + manager.UnrealizedPnL, strategy.PnL);
 
-		// strategy.PnL must be exactly its definition: realized + unrealized straight from the PnL
-		// manager (TraderHelper.GetPnL). This pins the property to the manager and catches a sign
-		// flip or magnitude error in either component, without depending on event timing.
-		AreEqual(manager.RealizedPnL + manager.UnrealizedPnL, strategy.PnL,
-			"Strategy PnL must equal realized + unrealized from the PnL manager");
-
-		// The realized PnL reported by the LAST PnLReceived2 event must equal the final realized PnL:
-		// realized only moves on fills, and every realized-moving fill raises the event, so no realized
-		// change can occur after the last event. This is a deterministic, event-synced oracle for the
-		// traded result. NOTE: comparing the last event's *total* (realized + unrealized) to the final
-		// strategy.PnL would be wrong - the strategy ends with an open position, and its unrealized PnL
-		// is re-marked on every later market message while the event is throttled by UnrealizedPnLInterval,
-		// so the two legitimately diverge (that is engine-correct behavior, not a bug).
-		AreEqual(manager.RealizedPnL, lastReportedRealized,
-			"Last reported realized PnL must equal the final realized PnL (realized only changes on fills, each of which raises PnLReceived2)");
-
-		// The combined total of the last event likewise reflects realized + unrealized at that event's
-		// time; assert that reconstruction is internally consistent (guards the event payload wiring).
-		AreEqual(pnlChanges[^1], lastReportedTotal,
-			"Last collected total must match the last event's (realized + unrealized)");
+		var net = last.Realized + last.Unrealized.GetValueOrDefault() - last.Commission.GetValueOrDefault();
+		AreEqual(net, strategy.NetPnL);
+		AreEqual(net, (decimal)strategy.StatisticManager.Parameters.Single(p => p.Type == StatisticParameterTypes.NetProfit).Value);
 	}
 
 	/// <summary>

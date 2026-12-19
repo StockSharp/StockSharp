@@ -104,7 +104,11 @@ public class StatisticManager : Disposable, IStatisticManager
 	public IStatisticParameter[] Parameters => _parameters.Cache;
 
 	void IStatisticManager.AddPnL(DateTime time, decimal pnl, decimal? commission)
-		=> _parameters.PnLParams.ForEach(p => p.Add(time, pnl, commission));
+	{
+		var net = TraderHelper.GetNetPnL(pnl, commission);
+		foreach (var parameter in _parameters.PnLParams)
+			parameter.Add(time, net, commission);
+	}
 
 	void IStatisticManager.AddPosition(DateTime time, decimal position)
 		=> _parameters.PositionParams.ForEach(p => p.Add(time, position));

@@ -9,8 +9,8 @@ public interface IPnLStatisticParameter : IStatisticParameter
 	/// To add new data to the parameter.
 	/// </summary>
 	/// <param name="marketTime">The exchange time.</param>
-	/// <param name="pnl">The profit-loss value.</param>
-	/// <param name="commission">Commission.</param>
+	/// <param name="pnl">Net change in equity, including open positions and commission.</param>
+	/// <param name="commission">Cumulative commission already included in <paramref name="pnl"/>.</param>
 	void Add(DateTime marketTime, decimal pnl, decimal? commission);
 }
 

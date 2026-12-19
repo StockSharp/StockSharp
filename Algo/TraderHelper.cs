@@ -1403,6 +1403,15 @@ public static partial class TraderHelper
 		return manager.UnrealizedPnL + manager.RealizedPnL;
 	}
 
+	/// <summary>
+	/// Calculate the change in equity after commission.
+	/// </summary>
+	/// <param name="pnl">Realized plus unrealized profit and loss before commission.</param>
+	/// <param name="commission">Cumulative commission at the same instant, if known.</param>
+	/// <returns>Net profit and loss, including open positions.</returns>
+	public static decimal GetNetPnL(decimal pnl, decimal? commission)
+		=> pnl - commission.GetValueOrDefault();
+
 	internal static FastCsvReader CreateCsvReader(this Stream stream, Encoding encoding, bool leaveOpen = true)
 		=> new(stream, encoding, StringHelper.RN, leaveOpen);
 

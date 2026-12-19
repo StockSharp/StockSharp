@@ -26,6 +26,25 @@ public class StatisticsTests : BaseTestClass
 	}
 
 	[TestMethod]
+	public void EquityStatisticsDeductCumulativeCommissionOnce()
+	{
+		using IStatisticManager manager = new StatisticManager();
+		var percent = manager.Parameters.OfType<NetProfitPercentParameter>().Single();
+		percent.BeginValue = 1000m;
+		var time = DateTime.UtcNow;
+
+		manager.AddPnL(time, 100m, null);
+		manager.AddPnL(time.AddMinutes(1), 150m, 10m);
+		manager.AddPnL(time.AddMinutes(2), 150m, 12m);
+
+		AreEqual(138m, manager.Parameters.OfType<NetProfitParameter>().Single().Value);
+		AreEqual(13.8m, percent.Value);
+		AreEqual(140m, manager.Parameters.OfType<MaxProfitParameter>().Single().Value);
+		AreEqual(2m, manager.Parameters.OfType<MaxDrawdownParameter>().Single().Value);
+		AreEqual(12m, manager.Parameters.OfType<CommissionParameter>().Single().Value);
+	}
+
+	[TestMethod]
 	public void NetProfitPercent()
 	{
 		// Arrange

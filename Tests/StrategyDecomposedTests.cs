@@ -184,6 +184,47 @@ public class StrategyDecomposedTests : BaseTestClass
 
 	private static TimeMessage NextConnectorMessage() => new() { ServerTime = DateTime.UtcNow };
 
+	[TestMethod]
+	[DataRow(null, 100000)]
+	[DataRow(80000, 80000)]
+	[DataRow(0, 0)]
+	public async Task Strategy_SeedsStatisticsFromOpeningEquity(int? current, int expected)
+	{
+		using var strategy = CreateSelfStoppingStrategy();
+		strategy.Portfolio.BeginValue = 100000m;
+		strategy.Portfolio.CurrentValue = current;
+		await strategy.StartAsync(CancellationToken);
+
+		var parameter = strategy.StatisticManager.Parameters.OfType<NetProfitPercentParameter>().Single();
+		AreEqual((decimal)expected, parameter.BeginValue);
+		await strategy.StopAsync(CancellationToken);
+	}
+
+	[TestMethod]
+	public async Task Strategy_StopPublishesTheFinalMarkBeforeStopped()
+	{
+		using var strategy = CreateSelfStoppingStrategy();
+		var pnl = new ScriptedPnLManager();
+		strategy.PnLManager = pnl;
+		strategy.UnrealizedPnLInterval = TimeSpan.FromDays(30);
+		await strategy.StartAsync(CancellationToken);
+
+		decimal? last = null, atStop = null;
+		strategy.PnLReceived2 += (_, _, _, realized, unrealized, _) => last = realized + unrealized;
+		strategy.ProcessStateChanged += s =>
+		{
+			if (s.ProcessState == ProcessStates.Stopped)
+				atStop = last;
+		};
+
+		pnl.RealizedPnL = 100m;
+		pnl.UnrealizedPnL = -12.5m;
+		await strategy.StopAsync(CancellationToken);
+
+		AreEqual(87.5m, atStop);
+		AreEqual(87.5m, strategy.StatisticManager.Parameters.OfType<NetProfitParameter>().Single().Value);
+	}
+
 	/// <summary>
 	/// A strategy is stopped by <see cref="Strategy.StopAsync(CancellationToken)"/>, which has to be awaited.
 	/// The handlers of market data and orders are synchronous and cannot await it, so they ask for the stop
