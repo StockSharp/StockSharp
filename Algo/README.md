@@ -17,8 +17,8 @@ StockSharp.Algo is the core algorithmic trading library used throughout the Stoc
 
 ### Prerequisites
 
-- [.NET SDK 6.0](https://dotnet.microsoft.com/) or later.
-- Visual Studio 2022 or any compatible IDE.
+- [.NET 10 SDK](https://doc.stocksharp.com/en/topics/api/setup).
+- An IDE with .NET 10 support (optional).
 
 ### Basic Usage
 
