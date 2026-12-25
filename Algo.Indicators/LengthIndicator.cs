@@ -38,6 +38,7 @@ public abstract class LengthIndicator<TResult, TBuffer>(TBuffer buffer) : BaseIn
 		Name = LocalizedStrings.PeriodKey,
 		Description = LocalizedStrings.PeriodLengthKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public virtual int Length
 	{
 		get => _length;

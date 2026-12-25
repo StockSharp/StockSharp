@@ -68,6 +68,7 @@ public class AdaptivePriceZone : BaseComplexIndicator<IAdaptivePriceZoneValue>
 		Name = LocalizedStrings.PeriodKey,
 		Description = LocalizedStrings.PeriodDescriptionKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int Period
 	{
 		get => MovingAverage.Length;
@@ -88,6 +89,7 @@ public class AdaptivePriceZone : BaseComplexIndicator<IAdaptivePriceZoneValue>
 		Name = LocalizedStrings.BandKey,
 		Description = LocalizedStrings.BandPercentageDescriptionKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public decimal BandPercentage
 	{
 		get => _bandPercentage;

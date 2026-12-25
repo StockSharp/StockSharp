@@ -44,6 +44,7 @@ public class MovingAverageConvergenceDivergenceHistogram : BaseComplexIndicator<
 		Name = LocalizedStrings.MACDKey,
 		Description = LocalizedStrings.MACDDescKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public MovingAverageConvergenceDivergence Macd { get; }
 
 	/// <summary>
@@ -55,6 +56,7 @@ public class MovingAverageConvergenceDivergenceHistogram : BaseComplexIndicator<
 		Name = LocalizedStrings.SignalMaKey,
 		Description = LocalizedStrings.SignalMaDescKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public ExponentialMovingAverage SignalMa { get; }
 
 	/// <inheritdoc />

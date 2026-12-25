@@ -50,6 +50,7 @@ public class MovingAverageConvergenceDivergence : BaseIndicator
 		Name = LocalizedStrings.LongMaKey,
 		Description = LocalizedStrings.LongMaDescKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public ExponentialMovingAverage LongMa { get; }
 
 	/// <summary>
@@ -61,6 +62,7 @@ public class MovingAverageConvergenceDivergence : BaseIndicator
 		Name = LocalizedStrings.ShortMaKey,
 		Description = LocalizedStrings.ShortMaDescKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public ExponentialMovingAverage ShortMa { get; }
 
 	/// <inheritdoc />

@@ -67,6 +67,7 @@ public class ConstanceBrownCompositeIndex : BaseComplexIndicator<IConstanceBrown
 		Name = LocalizedStrings.PeriodKey,
 		Description = LocalizedStrings.IndicatorPeriodKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int RsiLength
 	{
 		get => _rsi.Length;
@@ -85,6 +86,7 @@ public class ConstanceBrownCompositeIndex : BaseComplexIndicator<IConstanceBrown
 		Name = LocalizedStrings.RocLengthKey,
 		Description = LocalizedStrings.RocLengthKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int RocLength
 	{
 		get => _rsiRoc.Length;
@@ -103,6 +105,7 @@ public class ConstanceBrownCompositeIndex : BaseComplexIndicator<IConstanceBrown
 		Name = LocalizedStrings.RSIKey,
 		Description = LocalizedStrings.RSIPeriodKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int ShortRsiLength
 	{
 		get => _shortRsi.Length;

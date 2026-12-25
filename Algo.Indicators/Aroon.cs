@@ -47,6 +47,7 @@ public class Aroon : BaseComplexIndicator<IAroonValue>
 		Name = LocalizedStrings.PeriodKey,
 		Description = LocalizedStrings.IndicatorPeriodKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int Length
 	{
 		get => Up.Length;

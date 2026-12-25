@@ -36,6 +36,7 @@ public class HullMovingAverage : DecimalLengthIndicator
 		Name = LocalizedStrings.SqrtKey,
 		Description = LocalizedStrings.PeriodResAvgDescKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int SqrtPeriod
 	{
 		get => _sqrtPeriod;

@@ -37,6 +37,7 @@ public class MassIndex : DecimalLengthIndicator
 		Name = LocalizedStrings.EMAKey,
 		Description = LocalizedStrings.ExponentialMovingAverageKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int EmaLength
 	{
 		get => _singleEma.Length;

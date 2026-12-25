@@ -53,6 +53,7 @@ public class KlingerVolumeOscillator : BaseComplexIndicator<IKlingerVolumeOscill
 		Name = LocalizedStrings.ShortKey,
 		Description = LocalizedStrings.ShortPeriodKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int ShortPeriod
 	{
 		get => ShortEma.Length;
@@ -67,6 +68,7 @@ public class KlingerVolumeOscillator : BaseComplexIndicator<IKlingerVolumeOscill
 		Name = LocalizedStrings.LongKey,
 		Description = LocalizedStrings.LongPeriodKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int LongPeriod
 	{
 		get => LongEma.Length;

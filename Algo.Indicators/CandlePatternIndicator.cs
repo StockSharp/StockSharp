@@ -99,6 +99,7 @@ public class CandlePatternIndicator : BaseIndicator
 		Name = LocalizedStrings.PatternKey,
 		Description = LocalizedStrings.PatternKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public ICandlePattern Pattern
 	{
 		get => _pattern;

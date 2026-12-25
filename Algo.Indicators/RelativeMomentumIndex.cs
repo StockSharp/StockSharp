@@ -33,6 +33,7 @@ public class RelativeMomentumIndex : DecimalLengthIndicator
 		Name = LocalizedStrings.MomentumKey,
 		Description = LocalizedStrings.PeriodKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int MomentumPeriod
 	{
 		get => _momentumPeriod;

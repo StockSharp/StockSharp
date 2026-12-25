@@ -46,6 +46,7 @@ public class Alligator : BaseComplexIndicator<IAlligatorValue>
 		Name = LocalizedStrings.JawKey,
 		Description = LocalizedStrings.JawKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public AlligatorLine Jaw { get; }
 
 	/// <summary>
@@ -57,6 +58,7 @@ public class Alligator : BaseComplexIndicator<IAlligatorValue>
 		Name = LocalizedStrings.TeethKey,
 		Description = LocalizedStrings.TeethKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public AlligatorLine Teeth { get; }
 
 	/// <summary>
@@ -68,6 +70,7 @@ public class Alligator : BaseComplexIndicator<IAlligatorValue>
 		Name = LocalizedStrings.LipsKey,
 		Description = LocalizedStrings.LipsKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public AlligatorLine Lips { get; }
 
 	/// <inheritdoc />

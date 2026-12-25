@@ -44,6 +44,7 @@ public class ElderRay : BaseComplexIndicator<IElderRayValue>
 		Name = LocalizedStrings.PeriodKey,
 		Description = LocalizedStrings.IndicatorPeriodKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int Length
 	{
 		get => BullPower.Length;

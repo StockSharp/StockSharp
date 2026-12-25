@@ -49,6 +49,7 @@ public class WoodiesCCI : BaseComplexIndicator<IWoodiesCCIValue>
 		Name = LocalizedStrings.PeriodKey,
 		Description = LocalizedStrings.IndicatorPeriodKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int Length
 	{
 		get => Cci.Length;
@@ -63,6 +64,7 @@ public class WoodiesCCI : BaseComplexIndicator<IWoodiesCCIValue>
 		Name = LocalizedStrings.SMAKey,
 		Description = LocalizedStrings.SimpleMovingAverageKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int SMALength
 	{
 		get => Sma.Length;

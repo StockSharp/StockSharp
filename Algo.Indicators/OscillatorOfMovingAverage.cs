@@ -33,6 +33,7 @@ public class OscillatorOfMovingAverage : BaseIndicator
 		Name = LocalizedStrings.ShortKey,
 		Description = LocalizedStrings.ShortPeriodKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int ShortPeriod
 	{
 		get => _shortMa.Length;
@@ -51,6 +52,7 @@ public class OscillatorOfMovingAverage : BaseIndicator
 		Name = LocalizedStrings.LongKey,
 		Description = LocalizedStrings.LongPeriodKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int LongPeriod
 	{
 		get => _longMa.Length;

@@ -34,6 +34,7 @@ public class MovingAverageRibbon : BaseComplexIndicator<IMovingAverageRibbonValu
 		Name = LocalizedStrings.ShortKey,
 		Description = LocalizedStrings.ShortPeriodKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int ShortPeriod
 	{
 		get => _shortPeriod;
@@ -57,6 +58,7 @@ public class MovingAverageRibbon : BaseComplexIndicator<IMovingAverageRibbonValu
 		Name = LocalizedStrings.LongKey,
 		Description = LocalizedStrings.LongPeriodKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int LongPeriod
 	{
 		get => _longPeriod;
@@ -80,6 +82,7 @@ public class MovingAverageRibbon : BaseComplexIndicator<IMovingAverageRibbonValu
 		Name = LocalizedStrings.RibbonKey,
 		Description = LocalizedStrings.RibbonCountKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int RibbonCount
 	{
 		get => _ribbonCount;

@@ -69,6 +69,7 @@ public class KeltnerChannels : BaseComplexIndicator<IKeltnerChannelsValue>
 		Name = LocalizedStrings.PeriodKey,
 		Description = LocalizedStrings.IndicatorPeriodKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int Length
 	{
 		get => Middle.Length;
@@ -80,6 +81,7 @@ public class KeltnerChannels : BaseComplexIndicator<IKeltnerChannelsValue>
 	/// <summary>
 	/// Multiplier for ATR.
 	/// </summary>
+	[BasicSetting]
 	public decimal Multiplier
 	{
 		get => _multiplier;

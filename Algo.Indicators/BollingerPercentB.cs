@@ -32,6 +32,7 @@ public class BollingerPercentB : BaseIndicator
 		Name = LocalizedStrings.StdDevKey,
 		Description = LocalizedStrings.StdDevMultiplierKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public decimal StdDevMultiplier
 	{
 		get => _bollingerBands.Width;
@@ -50,6 +51,7 @@ public class BollingerPercentB : BaseIndicator
 		Name = LocalizedStrings.PeriodKey,
 		Description = LocalizedStrings.IndicatorPeriodKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int Length
 	{
 		get => _bollingerBands.Length;

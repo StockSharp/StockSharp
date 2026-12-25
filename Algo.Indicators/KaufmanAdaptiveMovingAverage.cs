@@ -35,6 +35,7 @@ public class KaufmanAdaptiveMovingAverage : DecimalLengthIndicator
 		Name = LocalizedStrings.FastMaKey,
 		Description = LocalizedStrings.FastMaDescKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int FastSCPeriod
 	{
 		get => _fastSCPeriod;
@@ -59,6 +60,7 @@ public class KaufmanAdaptiveMovingAverage : DecimalLengthIndicator
 		Name = LocalizedStrings.SlowMaKey,
 		Description = LocalizedStrings.SlowMaDescKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int SlowSCPeriod
 	{
 		get => _slowSCPeriod;

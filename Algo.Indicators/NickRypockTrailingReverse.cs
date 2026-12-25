@@ -99,6 +99,7 @@ public class NickRypockTrailingReverse : DecimalLengthIndicator
 		Name = LocalizedStrings.MultiplicationFactorKey,
 		Description = LocalizedStrings.MultiplicationFactorDescKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public decimal Multiple
 	{
 		get => _multiple * 1000;

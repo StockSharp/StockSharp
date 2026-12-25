@@ -35,6 +35,7 @@ public class T3MovingAverage : DecimalLengthIndicator
 		Description = LocalizedStrings.VolumeFactorKey,
 		GroupName = LocalizedStrings.GeneralKey)]
 	[Range(0.000001, 0.999999)]
+	[BasicSetting]
 	public decimal VolumeFactor
 	{
 		get => _volumeFactor;

@@ -37,6 +37,7 @@ public class Trix : LengthIndicator<IIndicatorValue, CircularBufferEx<IIndicator
 		Name = LocalizedStrings.ROCKey,
 		Description = LocalizedStrings.RocLengthKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int RocLength
 	{
 		get => _roc.Length;

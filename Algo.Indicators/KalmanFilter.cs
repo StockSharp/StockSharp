@@ -26,6 +26,7 @@ public class KalmanFilter : DecimalLengthIndicator
 		Name = LocalizedStrings.ProcessNoiseKey,
 		Description = LocalizedStrings.ProcessNoiseDescKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public decimal ProcessNoise
 	{
 		get => _processNoise;
@@ -49,6 +50,7 @@ public class KalmanFilter : DecimalLengthIndicator
 		Name = LocalizedStrings.MeasurementNoiseKey,
 		Description = LocalizedStrings.MeasurementNoiseDescKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public decimal MeasurementNoise
 	{
 		get => _measurementNoise;

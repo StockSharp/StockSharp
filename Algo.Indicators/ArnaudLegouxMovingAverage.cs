@@ -31,6 +31,7 @@ public class ArnaudLegouxMovingAverage : DecimalLengthIndicator
 		Description = LocalizedStrings.OffsetKey,
 		GroupName = LocalizedStrings.GeneralKey)]
 	[Range(0.000001, 0.999999)]
+	[BasicSetting]
 	public decimal Offset
 	{
 		get => _offset;
@@ -54,6 +55,7 @@ public class ArnaudLegouxMovingAverage : DecimalLengthIndicator
 		Name = LocalizedStrings.SigmaKey,
 		Description = LocalizedStrings.SigmaKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int Sigma
 	{
 		get => _sigma;

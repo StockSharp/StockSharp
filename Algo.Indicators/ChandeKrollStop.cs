@@ -53,6 +53,7 @@ public class ChandeKrollStop : BaseComplexIndicator<IChandeKrollStopValue>
 		Name = LocalizedStrings.PeriodKey,
 		Description = LocalizedStrings.PeriodDescriptionKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int Period
 	{
 		get => Highest.Length;
@@ -73,6 +74,7 @@ public class ChandeKrollStop : BaseComplexIndicator<IChandeKrollStopValue>
 		Name = LocalizedStrings.MultiplierKey,
 		Description = LocalizedStrings.MultiplierKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public decimal Multiplier
 	{
 		get => _multiplier;
@@ -91,6 +93,7 @@ public class ChandeKrollStop : BaseComplexIndicator<IChandeKrollStopValue>
 		Name = LocalizedStrings.StopKey,
 		Description = LocalizedStrings.StopPeriodKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int StopPeriod
 	{
 		get => _smaHigh.Length;

@@ -1,5 +1,7 @@
 namespace StockSharp.Algo.Testing;
 
+using System.ComponentModel;
+
 using StockSharp.Algo.Commissions;
 
 /// <summary>
@@ -68,14 +70,10 @@ public class MarketEmulatorSettings : NotifiableObject, IAsyncPersistable
 	private EmulationCandlePrices _candlePrice;
 
 	/// <summary>
-	/// <see cref="EmulationCandlePrices"/>
+	/// Retained for settings written by the old candle matcher. The order book now replays
+	/// the prices in each candle and determines execution from the available liquidity.
 	/// </summary>
-	[Display(
-		ResourceType = typeof(LocalizedStrings),
-		Name = LocalizedStrings.CandleKey,
-		Description = LocalizedStrings.CandleExecPriceKey,
-		GroupName = LocalizedStrings.BacktestExtraKey,
-		Order = 200)]
+	[Browsable(false)]
 	public EmulationCandlePrices CandlePrice
 	{
 		get => _candlePrice;
@@ -100,6 +98,7 @@ public class MarketEmulatorSettings : NotifiableObject, IAsyncPersistable
 		Description = LocalizedStrings.MatchOnTouchDescKey,
 		GroupName = LocalizedStrings.BacktestExtraKey,
 		Order = 201)]
+	[BasicSetting]
 	public bool MatchOnTouch
 	{
 		get => _matchOnTouch;
@@ -148,6 +147,7 @@ public class MarketEmulatorSettings : NotifiableObject, IAsyncPersistable
 		Description = LocalizedStrings.LatencyDescKey,
 		GroupName = LocalizedStrings.BacktestExtraKey,
 		Order = 203)]
+	[BasicSetting]
 	public TimeSpan Latency
 	{
 		get => _latency;
@@ -214,6 +214,7 @@ public class MarketEmulatorSettings : NotifiableObject, IAsyncPersistable
 		Description = LocalizedStrings.SpreadSizeDescKey,
 		GroupName = LocalizedStrings.BacktestExtraKey,
 		Order = 209)]
+	[BasicSetting]
 	public int SpreadSize
 	{
 		get => _spreadSize;
@@ -238,6 +239,7 @@ public class MarketEmulatorSettings : NotifiableObject, IAsyncPersistable
 		Description = LocalizedStrings.DepthOfBookDescKey,
 		GroupName = LocalizedStrings.BacktestExtraKey,
 		Order = 210)]
+	[BasicSetting]
 	public int MaxDepth
 	{
 		get => _maxDepth;
@@ -415,6 +417,7 @@ public class MarketEmulatorSettings : NotifiableObject, IAsyncPersistable
 		Description = LocalizedStrings.CheckMoneyKey,
 		GroupName = LocalizedStrings.BacktestExtraKey,
 		Order = 218)]
+	[BasicSetting]
 	public bool CheckMoney
 	{
 		get => _checkMoney;
@@ -434,6 +437,7 @@ public class MarketEmulatorSettings : NotifiableObject, IAsyncPersistable
 		Description = LocalizedStrings.ShortableDescKey,
 		GroupName = LocalizedStrings.BacktestExtraKey,
 		Order = 218)]
+	[BasicSetting]
 	public bool CheckShortable { get; set; }
 
 	/// <summary>

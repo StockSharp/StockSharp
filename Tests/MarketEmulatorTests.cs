@@ -6,6 +6,23 @@ using StockSharp.MatchingEngine;
 [TestClass]
 public class MarketEmulatorTests : BaseTestClass
 {
+	/// <summary>Old settings must still round-trip, but the book matcher has no selectable candle price.</summary>
+	[TestMethod]
+	public async Task AStoredCandlePriceSurvivesLoadingWithoutOfferingAFictitiousExecutionMode()
+	{
+		var settings = new MarketEmulatorSettings();
+		var key = nameof(MarketEmulatorSettings.CandlePrice);
+		var saved = new SettingsStorage().Set(key, EmulationCandlePrices.Open);
+
+		await settings.LoadAsync(saved, CancellationToken);
+		var copy = await settings.SaveAsync(CancellationToken);
+
+		AreEqual(EmulationCandlePrices.Open, copy.GetValue<EmulationCandlePrices>(key));
+		var properties = System.ComponentModel.TypeDescriptor.GetProperties(settings);
+		IsFalse(properties[key].IsBrowsable);
+		IsTrue(properties[nameof(MarketEmulatorSettings.SpreadSize)].IsBrowsable);
+	}
+
 	private static IMarketEmulator CreateEmuWithEvents(SecurityId secId, out List<Message> result)
 		=> CreateEmuWithEvents([secId], out result);
 

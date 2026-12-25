@@ -10,7 +10,7 @@ from System import Math
 from System.Drawing import Color
 from StockSharp.Messages import UnitTypes
 from StockSharp.Messages import Unit
-from StockSharp.Messages import DataType
+from StockSharp.Messages import Extensions
 from StockSharp.Messages import ICandleMessage
 from StockSharp.Messages import CandleStates
 from StockSharp.Messages import Sides
@@ -29,7 +29,7 @@ class sma_strategy(Strategy):
         self._isShortLessThenLong = None
 
         # Initialize strategy parameters
-        self._candleTypeParam = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(1))) \
+        self._candleTypeParam = self.Param("CandleType", Extensions.TimeFrame(TimeSpan.FromMinutes(1))) \
             .SetDisplay("Candle type", "Candle type for strategy calculation.", "General")
 
         self._long = self.Param("Long", 80)

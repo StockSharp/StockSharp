@@ -10,6 +10,44 @@ using StockSharp.Localization;
 public class DiagramElementParamTests : BaseTestClass
 {
 	[TestMethod]
+	public void EditingAnIndicatorPreservesBindingsAndDoesNotShareThePickerWithAnotherElement()
+	{
+		using var type = new IndicatorType(typeof(SimpleMovingAverage));
+		using var element = new IndicatorDiagramElement { Type = type };
+		using var sibling = new IndicatorDiagramElement();
+		var length = element.Parameters.Single(p => p.Name == nameof(SimpleMovingAverage.Length));
+		length.Value = 10;
+		length.PropertyChanged += (_, _) =>
+		{
+			sibling.Type = type;
+			sibling.Parameters.Single(p => p.Name == nameof(SimpleMovingAverage.Length)).Value = 80;
+		};
+
+		var edited = new SimpleMovingAverage { Length = 29 };
+		element.ApplyIndicatorSettings(type, edited);
+		AreSame(length, element.Parameters.Single(p => p.Name == length.Name));
+		AreEqual(29, ((SimpleMovingAverage)element.Indicator).Length);
+		AreEqual(80, ((SimpleMovingAverage)sibling.Indicator).Length);
+		AreNotSame(sibling.Indicator, element.Indicator);
+		AreEqual(29, edited.Length);
+	}
+
+	[TestMethod]
+	public void PickerAppliesNestedIndicatorSettingsWhenChangingType()
+	{
+		using var type = new IndicatorType(typeof(RelativeVigorIndex));
+		using var element = new IndicatorDiagramElement();
+		var edited = new RelativeVigorIndex();
+		edited.Average.Length = 7;
+		edited.Signal.Length = 9;
+		element.ApplyIndicatorSettings(type, edited);
+		var actual = (RelativeVigorIndex)element.Indicator;
+		AreEqual(7, actual.Average.Length);
+		AreEqual(9, actual.Signal.Length);
+		AreNotSame(edited, actual);
+	}
+
+	[TestMethod]
 	public void AComplexIndicatorsPartsExposeEditablePeriods()
 	{
 		using var type = new IndicatorType(typeof(RelativeVigorIndex));

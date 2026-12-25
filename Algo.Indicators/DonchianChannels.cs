@@ -54,6 +54,7 @@ public class DonchianChannels : BaseComplexIndicator<IDonchianChannelsValue>
 		Name = LocalizedStrings.PeriodKey,
 		Description = LocalizedStrings.IndicatorPeriodKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int Length
 	{
 		get => UpperBand.Length;

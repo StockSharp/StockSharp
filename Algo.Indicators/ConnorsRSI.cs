@@ -64,6 +64,7 @@ public class ConnorsRSI : BaseComplexIndicator<IConnorsRSIValue>
 		Name = LocalizedStrings.RSIKey,
 		Description = LocalizedStrings.RSIPeriodKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int RSIPeriod
 	{
 		get => Rsi.Length;
@@ -78,6 +79,7 @@ public class ConnorsRSI : BaseComplexIndicator<IConnorsRSIValue>
 		Name = LocalizedStrings.StreakKey,
 		Description = LocalizedStrings.StreakRSIPeriodKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int StreakRSIPeriod
 	{
 		get => UpDownRsi.Length;
@@ -92,6 +94,7 @@ public class ConnorsRSI : BaseComplexIndicator<IConnorsRSIValue>
 		Name = LocalizedStrings.ROCRSIKey,
 		Description = LocalizedStrings.ROCRSIPeriodKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int ROCRSIPeriod
 	{
 		get => RocRsi.Length;

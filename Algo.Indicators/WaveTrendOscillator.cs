@@ -49,6 +49,7 @@ public class WaveTrendOscillator : BaseComplexIndicator<IWaveTrendOscillatorValu
 		Name = LocalizedStrings.EMAKey,
 		Description = LocalizedStrings.ExponentialMovingAverageKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int EsaPeriod
 	{
 		get => _esa.Length;
@@ -67,6 +68,7 @@ public class WaveTrendOscillator : BaseComplexIndicator<IWaveTrendOscillatorValu
 		Name = LocalizedStrings.PeriodKey,
 		Description = LocalizedStrings.PeriodKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int DPeriod
 	{
 		get => _d.Length;
@@ -85,6 +87,7 @@ public class WaveTrendOscillator : BaseComplexIndicator<IWaveTrendOscillatorValu
 		Name = LocalizedStrings.SMAKey,
 		Description = LocalizedStrings.SimpleMovingAverageKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int AveragePeriod
 	{
 		get => _sma.Length;

@@ -6,6 +6,18 @@ namespace StockSharp.Tests;
 partial class IndicatorTests
 {
 	[TestMethod]
+	public void BasicIndicatorParametersDescribeTheCalculation()
+	{
+		static string[] Names(IIndicator indicator)
+			=> [.. indicator.GetBasicProperties(0).Select(p => p.path).Order()];
+
+		IsTrue(Names(new SimpleMovingAverage()).SequenceEqual(["Length"]));
+		IsTrue(Names(new RelativeStrengthIndex()).SequenceEqual(["Length"]));
+		IsTrue(Names(new BollingerBands()).SequenceEqual(["Length", "Width"]));
+		IsTrue(Names(new ParabolicSar()).SequenceEqual(["Acceleration", "AccelerationMax", "AccelerationStep"]));
+	}
+
+	[TestMethod]
 	public void IndicatorLengthBoundsAreEnforced()
 	{
 		ThrowsExactly<ArgumentOutOfRangeException>(() => new FractalAdaptiveMovingAverage { Length = 3 });

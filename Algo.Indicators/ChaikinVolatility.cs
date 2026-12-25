@@ -37,6 +37,7 @@ public class ChaikinVolatility : BaseIndicator
 		Name = LocalizedStrings.MAKey,
 		Description = LocalizedStrings.MovingAverageKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public ExponentialMovingAverage Ema { get; }
 
 	/// <summary>
@@ -48,6 +49,7 @@ public class ChaikinVolatility : BaseIndicator
 		Name = LocalizedStrings.ROCKey,
 		Description = LocalizedStrings.RateOfChangeKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public RateOfChange Roc { get; }
 
 	/// <inheritdoc />

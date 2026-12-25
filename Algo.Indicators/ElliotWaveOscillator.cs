@@ -30,6 +30,7 @@ public class ElliotWaveOscillator : BaseIndicator
 		Name = LocalizedStrings.ShortKey,
 		Description = LocalizedStrings.ShortPeriodKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int ShortPeriod
 	{
 		get => _shortSma.Length;
@@ -48,6 +49,7 @@ public class ElliotWaveOscillator : BaseIndicator
 		Name = LocalizedStrings.LongKey,
 		Description = LocalizedStrings.LongPeriodKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int LongPeriod
 	{
 		get => _longSma.Length;

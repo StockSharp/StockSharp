@@ -47,6 +47,7 @@ public class AwesomeOscillator : BaseIndicator
 		Name = LocalizedStrings.LongMaKey,
 		Description = LocalizedStrings.LongMaDescKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public SimpleMovingAverage LongMa { get; }
 
 	/// <summary>
@@ -58,6 +59,7 @@ public class AwesomeOscillator : BaseIndicator
 		Name = LocalizedStrings.ShortMaKey,
 		Description = LocalizedStrings.ShortMaDescKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public SimpleMovingAverage ShortMa { get; }
 
 	/// <summary>

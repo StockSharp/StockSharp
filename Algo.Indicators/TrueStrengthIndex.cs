@@ -168,6 +168,7 @@ public class TrueStrengthIndex : BaseComplexIndicator<ITrueStrengthIndexValue>
 		Name = LocalizedStrings.FirstKey,
 		Description = LocalizedStrings.FirstSmoothingPeriodKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int FirstLength
 	{
 		get => _tsiLine.FirstLength;
@@ -186,6 +187,7 @@ public class TrueStrengthIndex : BaseComplexIndicator<ITrueStrengthIndexValue>
 		Name = LocalizedStrings.SecondKey,
 		Description = LocalizedStrings.SecondSmoothingPeriodKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int SecondLength
 	{
 		get => _tsiLine.SecondLength;
@@ -204,6 +206,7 @@ public class TrueStrengthIndex : BaseComplexIndicator<ITrueStrengthIndexValue>
 		Name = LocalizedStrings.SignalKey,
 		Description = LocalizedStrings.SignalMaDescKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int SignalLength
 	{
 		get => _signalLine.Length;

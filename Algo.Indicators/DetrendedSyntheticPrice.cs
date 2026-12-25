@@ -33,6 +33,7 @@ public class DetrendedSyntheticPrice : BaseIndicator
 		Name = LocalizedStrings.PeriodKey,
 		Description = LocalizedStrings.IndicatorPeriodKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int Length
 	{
 		get => _highest.Length;

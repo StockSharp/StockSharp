@@ -59,6 +59,7 @@ public class AverageDirectionalIndex : BaseComplexIndicator<IAverageDirectionalI
 		Name = LocalizedStrings.PeriodKey,
 		Description = LocalizedStrings.IndicatorPeriodKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int Length
 	{
 		get => MovingAverage.Length;

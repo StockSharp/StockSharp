@@ -102,6 +102,7 @@ public class SuperTrend : BaseIndicator
 		Name = LocalizedStrings.PeriodKey,
 		Description = LocalizedStrings.IndicatorPeriodKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int Length
 	{
 		get => _atr.Length;
@@ -122,6 +123,7 @@ public class SuperTrend : BaseIndicator
 		Name = LocalizedStrings.MultiplierKey,
 		Description = LocalizedStrings.AverageTrueRangeKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public decimal Multiplier
 	{
 		get => _multiplier;

@@ -29,6 +29,7 @@ public class AlligatorLine : DecimalLengthIndicator
 		Name = LocalizedStrings.ShiftKey,
 		Description = LocalizedStrings.ShiftToFutureKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int Shift
 	{
 		get => _shift;

@@ -63,6 +63,7 @@ public class BollingerBands : BaseComplexIndicator<IBollingerBandsValue>
 		Name = LocalizedStrings.PeriodKey,
 		Description = LocalizedStrings.IndicatorPeriodKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int Length
 	{
 		get => MovingAverage.Length;
@@ -81,6 +82,7 @@ public class BollingerBands : BaseComplexIndicator<IBollingerBandsValue>
 		Name = LocalizedStrings.ChannelWidthKey,
 		Description = LocalizedStrings.ChannelWidthDescKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public decimal Width
 	{
 		get => UpBand.Width;

@@ -30,6 +30,7 @@ public class RainbowCharts : BaseComplexIndicator<IRainbowChartsValue>
 		Name = LocalizedStrings.SMAKey,
 		Description = LocalizedStrings.SimpleMovingAverageKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int Lines
 	{
 		get => _lines;

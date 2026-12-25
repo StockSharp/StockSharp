@@ -79,6 +79,7 @@ public class VolumeProfileIndicator : BaseIndicator
 	/// <summary>
 	/// The grouping increment.
 	/// </summary>
+	[BasicSetting]
 	public decimal Step
 	{
 		get => _step;

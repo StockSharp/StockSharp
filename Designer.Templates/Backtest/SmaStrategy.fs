@@ -29,7 +29,7 @@ type SmaStrategy() as this =
 
     // Parameter for the candle type
     let candleTypeParam =
-        this.Param<DataType>(nameof(this.CandleType), DataType.TimeFrame(TimeSpan.FromMinutes 1.0))
+        this.Param<DataType>(nameof(this.CandleType), TimeSpan.FromMinutes(1.0).TimeFrame())
             .SetDisplay("Candle type", "Candle type for strategy calculation.", "General")
 
     // Parameter for the long SMA

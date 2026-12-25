@@ -39,7 +39,8 @@ public class IndicatorType : Equatable<IndicatorType>, IDisposable
 		get => _indicator;
 		protected set
 		{
-			if (_indicator == value)
+			// Distinct script classes can share the same underlying CLR type.
+			if (ReferenceEquals(_indicator, value))
 				return;
 
 			_indicator = value ?? throw new ArgumentNullException(nameof(value));

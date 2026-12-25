@@ -32,6 +32,7 @@ public class DirectionalIndex : BaseComplexIndicator<IDirectionalIndexValue>
 		Name = LocalizedStrings.PeriodKey,
 		Description = LocalizedStrings.IndicatorPeriodKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int Length
 	{
 		get => Plus.Length;

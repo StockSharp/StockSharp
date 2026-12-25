@@ -99,6 +99,7 @@ public class ZigZag : BaseIndicator
 		Description = LocalizedStrings.PercentageChangeDescKey,
 		GroupName = LocalizedStrings.GeneralKey)]
 	[Range(0.000001, 0.999999)]
+	[BasicSetting]
 	public decimal Deviation
 	{
 		get => _deviation;

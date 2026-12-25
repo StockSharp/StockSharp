@@ -45,6 +45,7 @@ public class LinearRegression : BaseComplexIndicator<ILinearRegressionValue>
 		Name = LocalizedStrings.PeriodKey,
 		Description = LocalizedStrings.IndicatorPeriodKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int Length
 	{
 		get => LinearReg.Length;

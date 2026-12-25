@@ -327,7 +327,20 @@ public static class IndicatorHelper
 	/// <param name="type"><see cref="IndicatorType"/></param>
 	/// <returns><see cref="IIndicator"/></returns>
 	public static IIndicator TryCreateIndicator(this IndicatorType type)
-		=> type.CheckOnNull(nameof(type)).Indicator?.CreateInstance<IIndicator>();
+	{
+		var source = type.CheckOnNull(nameof(type)).Indicator;
+		if (source is null)
+			return null;
+
+		var indicator = source.CreateInstance<IIndicator>();
+		var runtimeType = indicator.GetType();
+
+		// Script classes may share a generated CLR type. Keep names set by the indicator itself.
+		if (!ReferenceEquals(source, runtimeType) && indicator.Name == runtimeType.GetDisplayName())
+			indicator.Name = type.Name;
+
+		return indicator;
+	}
 
 	/// <summary>
 	/// Exclude obsolete indicators.

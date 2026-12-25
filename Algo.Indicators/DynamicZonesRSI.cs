@@ -32,6 +32,7 @@ public class DynamicZonesRSI : DecimalLengthIndicator
 		Name = LocalizedStrings.OversoldKey,
 		Description = LocalizedStrings.OversoldLevelKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public decimal OversoldLevel
 	{
 		get => _oversoldLevel;
@@ -55,6 +56,7 @@ public class DynamicZonesRSI : DecimalLengthIndicator
 		Name = LocalizedStrings.OverboughtKey,
 		Description = LocalizedStrings.OverboughtLevelKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public decimal OverboughtLevel
 	{
 		get => _overboughtLevel;

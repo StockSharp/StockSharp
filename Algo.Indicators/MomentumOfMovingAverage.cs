@@ -32,6 +32,7 @@ public class MomentumOfMovingAverage : SimpleMovingAverage
 		Name = LocalizedStrings.MomentumKey,
 		Description = LocalizedStrings.MomentumKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int MomentumPeriod
 	{
 		get => _momentumPeriod;

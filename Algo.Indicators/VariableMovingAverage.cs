@@ -39,6 +39,7 @@ public class VariableMovingAverage : DecimalLengthIndicator
 		Name = LocalizedStrings.VolatilityIndexKey,
 		Description = LocalizedStrings.VolatilityIndexDescriptionKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public decimal VolatilityIndex
 	{
 		get => _volatilityIndex;

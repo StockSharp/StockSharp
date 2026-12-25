@@ -47,6 +47,34 @@ public class IndicatorDiagramElement : DiagramElement
 	/// </summary>
 	public IIndicator Indicator { get; set; }
 
+	/// <summary>
+	/// Applies a picker result through the element's own parameters. Editing the current type
+	/// keeps its sockets and bindings intact, even if an observer rebuilds other blocks.
+	/// </summary>
+	/// <param name="type">Selected indicator type.</param>
+	/// <param name="indicator">Configured instance from the editor.</param>
+	public void ApplyIndicatorSettings(IndicatorType type, IIndicator indicator)
+	{
+		ArgumentNullException.ThrowIfNull(type);
+		ArgumentNullException.ThrowIfNull(indicator);
+
+		if (!type.Indicator.IsInstanceOfType(indicator))
+			throw new ArgumentException(nameof(indicator));
+
+		var values = GetIndicatorParams(type.Indicator, indicator, new(ReferenceEqualityComparer.Instance))
+			.ToDictionary(p => p.Name, p => p.Value);
+
+		Type = type;
+		if (Type != type)
+			return;
+
+		foreach (var parameter in _indicatorParams)
+		{
+			if (values.TryGetValue(parameter.Name, out var value))
+				parameter.Value = value;
+		}
+	}
+
 	private readonly DiagramElementParam<bool> _isFinal;
 
 	/// <summary>

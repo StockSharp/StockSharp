@@ -37,6 +37,7 @@ public class PriceChannels : BaseComplexIndicator<IPriceChannelsValue>
 		Name = LocalizedStrings.PeriodKey,
 		Description = LocalizedStrings.IndicatorPeriodKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int Length
 	{
 		get => _upperChannel.Length;

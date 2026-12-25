@@ -36,6 +36,7 @@ public class LaguerreRSI : BaseIndicator
 		Description = LocalizedStrings.GammaDescriptionKey,
 		GroupName = LocalizedStrings.GeneralKey)]
 	[Range(0.000001, 0.999999)]
+	[BasicSetting]
 	public decimal Gamma
 	{
 		get => _gamma;

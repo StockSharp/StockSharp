@@ -56,6 +56,7 @@ public class PercentagePriceOscillator : BaseIndicator
 		Name = LocalizedStrings.ShortPeriodKey,
 		Description = LocalizedStrings.ShortMaDescKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int ShortPeriod
 	{
 		get => ShortEma.Length;
@@ -70,6 +71,7 @@ public class PercentagePriceOscillator : BaseIndicator
 		Name = LocalizedStrings.LongPeriodKey,
 		Description = LocalizedStrings.LongMaDescKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int LongPeriod
 	{
 		get => LongEma.Length;

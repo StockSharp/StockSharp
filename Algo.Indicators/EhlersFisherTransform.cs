@@ -56,6 +56,7 @@ public class EhlersFisherTransform : BaseComplexIndicator<IEhlersFisherTransform
 		Name = LocalizedStrings.PeriodKey,
 		Description = LocalizedStrings.IndicatorPeriodKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int Length
 	{
 		get => _length;

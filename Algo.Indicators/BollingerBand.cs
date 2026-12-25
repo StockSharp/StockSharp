@@ -26,6 +26,7 @@ public class BollingerBand : BaseIndicator
 	/// <summary>
 	/// Channel width.
 	/// </summary>
+	[BasicSetting]
 	public decimal Width
 	{
 		get => _width;

@@ -46,6 +46,7 @@ public class Ichimoku : BaseComplexIndicator<IIchimokuValue>
 		Name = LocalizedStrings.TenkanKey,
 		Description = LocalizedStrings.TenkanLineKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public IchimokuLine Tenkan { get; }
 
 	/// <summary>
@@ -57,6 +58,7 @@ public class Ichimoku : BaseComplexIndicator<IIchimokuValue>
 		Name = LocalizedStrings.KijunKey,
 		Description = LocalizedStrings.KijunLineKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public IchimokuLine Kijun { get; }
 
 	/// <summary>

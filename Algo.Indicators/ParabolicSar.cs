@@ -222,6 +222,7 @@ public class ParabolicSar : BaseIndicator
 		Name = LocalizedStrings.AccelerationKey,
 		Description = LocalizedStrings.AccelerationFactorKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public decimal Acceleration
 	{
 		get => _acceleration;
@@ -240,6 +241,7 @@ public class ParabolicSar : BaseIndicator
 		Name = LocalizedStrings.StepKey,
 		Description = LocalizedStrings.AccelerationFactorStepKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public decimal AccelerationStep
 	{
 		get => _accelerationStep;
@@ -258,6 +260,7 @@ public class ParabolicSar : BaseIndicator
 		Name = LocalizedStrings.MaxKey,
 		Description = LocalizedStrings.MaxAccelerationFactorKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public decimal AccelerationMax
 	{
 		get => _accelerationMax;

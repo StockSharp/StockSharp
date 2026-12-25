@@ -28,6 +28,7 @@ public class JurikMovingAverage : DecimalLengthIndicator
 		Name = LocalizedStrings.PhaseKey,
 		Description = LocalizedStrings.MaPhaseKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int Phase
 	{
 		get => _phase;

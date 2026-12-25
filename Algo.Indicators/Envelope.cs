@@ -88,6 +88,7 @@ public class Envelope : BaseComplexIndicator<IEnvelopeValue>
 		Name = LocalizedStrings.PeriodKey,
 		Description = LocalizedStrings.IndicatorPeriodKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int Length
 	{
 		get => Middle.Length;
@@ -108,6 +109,7 @@ public class Envelope : BaseComplexIndicator<IEnvelopeValue>
 		Name = LocalizedStrings.ThresholdKey,
 		Description = LocalizedStrings.ThresholdDescKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public decimal Shift
 	{
 		get => _shift;

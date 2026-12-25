@@ -113,6 +113,7 @@ public class Fractals : BaseComplexIndicator<IFractalsValue>
 		Name = LocalizedStrings.PeriodKey,
 		Description = LocalizedStrings.PeriodLengthKey,
 		GroupName = LocalizedStrings.GeneralKey)]
+	[BasicSetting]
 	public int Length
 	{
 		get => Up.Length;
