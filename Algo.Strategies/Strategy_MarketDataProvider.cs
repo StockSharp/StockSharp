@@ -9,10 +9,10 @@ partial class Strategy
 	}
 
 	object IMarketDataProvider.GetSecurityValue(Security security, Level1Fields field)
-		=> default;
+		=> Connector?.GetSecurityValue(security, field);
 
 	IEnumerable<Level1Fields> IMarketDataProvider.GetLevel1Fields(Security security)
-		=> [];
+		=> Connector?.GetLevel1Fields(security) ?? [];
 
 	event Action<SecurityLookupMessage, IEnumerable<Security>, Exception> IMarketDataProvider.LookupSecuritiesResult
 	{

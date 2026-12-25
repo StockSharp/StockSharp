@@ -7,6 +7,11 @@ using StockSharp.Algo.Storages;
 /// </summary>
 public interface ISecurityMappingManager
 {
+	/// <summary>Resolves an incoming instrument identifier without modifying or sending a message.</summary>
+	/// <param name="securityId">Instrument identifier in the application.</param>
+	/// <returns>The identifier known to the adapter, or null when no mapping exists.</returns>
+	SecurityId? TryGetAdapterId(SecurityId securityId) => null;
+
 	/// <summary>
 	/// Process a message going into the inner adapter.
 	/// </summary>
@@ -134,17 +139,19 @@ public sealed class SecurityMappingManager(
 		}
 	}
 
+	/// <inheritdoc />
+	public SecurityId? TryGetAdapterId(SecurityId securityId)
+		=> securityId == default || securityId.IsSpecial
+			? null
+			: GetStorage().TryGetAdapterId(securityId.SetNativeId(null));
+
 	private void ReplaceSecurityId(SecurityMessage secMsg)
 	{
-		if (secMsg.SecurityId == default || secMsg.SecurityId.IsSpecial)
-			return;
-
-		var stockSharpId = secMsg.SecurityId.SetNativeId(null);
-		var adapterId = GetStorage().TryGetAdapterId(stockSharpId);
+		var adapterId = TryGetAdapterId(secMsg.SecurityId);
 
 		if (adapterId != null)
 		{
-			_logInfo?.Invoke("{0}->{1}, {2}", stockSharpId, adapterId.Value, secMsg);
+			_logInfo?.Invoke("{0}->{1}, {2}", secMsg.SecurityId.SetNativeId(null), adapterId.Value, secMsg);
 			secMsg.ReplaceSecurityId(adapterId.Value);
 		}
 	}

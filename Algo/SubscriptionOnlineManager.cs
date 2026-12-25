@@ -120,6 +120,7 @@ public sealed class SubscriptionOnlineManager(ILogReceiver logReceiver, Func<Dat
 					}
 					else
 					{
+						_state.RemoveSkipSubscription(originTransId);
 						if (_state.TryGetAndRemoveSubscriber(originTransId, out var info))
 						{
 							var isHistLive = info.HistLive.Contains(originTransId);
@@ -192,6 +193,7 @@ public sealed class SubscriptionOnlineManager(ILogReceiver logReceiver, Func<Dat
 
 				using (await _sync.LockAsync(cancellationToken))
 				{
+					_state.RemoveSkipSubscription(originTransId);
 					if (_state.TryGetSubscriptionById(originTransId, out var info))
 					{
 						if (!ChangeState(info, originTransId, SubscriptionStates.Finished))
@@ -221,6 +223,11 @@ public sealed class SubscriptionOnlineManager(ILogReceiver logReceiver, Func<Dat
 				{
 					using (await _sync.LockAsync(cancellationToken))
 					{
+						// A bounded request is independent of the shared feed. Matching its bars by
+						// security and type would redirect the whole page to the live subscription.
+						if (subscrMsg.OriginalTransactionId != 0 && _state.ContainsSkipSubscription(subscrMsg.OriginalTransactionId))
+							return (message, []);
+
 						if (subscrMsg.OriginalTransactionId != 0 && _state.TryGetSubscriptionById(subscrMsg.OriginalTransactionId, out var info))
 						{
 							if (message is ExecutionMessage execMsg &&
@@ -243,11 +250,6 @@ public sealed class SubscriptionOnlineManager(ILogReceiver logReceiver, Func<Dat
 								// Transaction messages (order responses) should pass through even without subscription
 								// because they are handled dynamically and may come from nested adapters (e.g., EmulationMessageAdapter)
 								if (dataType == DataType.Transactions)
-									return (message, []);
-
-								// If the subscription was skipped (e.g., history-only lookup), pass through
-								// so that SubscriptionMessageAdapter can handle it
-								if (subscrMsg.OriginalTransactionId != 0 && _state.ContainsSkipSubscription(subscrMsg.OriginalTransactionId))
 									return (message, []);
 
 								// No subscription found - don't forward message

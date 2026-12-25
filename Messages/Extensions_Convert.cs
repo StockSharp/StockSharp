@@ -258,7 +258,9 @@ static partial class Extensions
 		if (level1 == null)
 			throw new ArgumentNullException(nameof(level1));
 
-		return level1.Changes.ContainsKey(Level1Fields.BestBidPrice) || level1.Changes.ContainsKey(Level1Fields.BestAskPrice);
+		var changes = level1.Changes;
+		return changes.ContainsKey(Level1Fields.BestBidPrice) || changes.ContainsKey(Level1Fields.BestAskPrice)
+			|| changes.ContainsKey(Level1Fields.BestBidVolume) || changes.ContainsKey(Level1Fields.BestAskVolume);
 	}
 
 	/// <summary>
@@ -507,33 +509,24 @@ static partial class Extensions
 
 		static async IAsyncEnumerable<QuoteChangeMessage> Impl(IAsyncEnumerable<Level1ChangeMessage> level1, [EnumeratorCancellation] CancellationToken cancellationToken = default)
 		{
-			decimal? prevBidPrice = null;
-			decimal? prevBidVolume = null;
-			decimal? prevAskPrice = null;
-			decimal? prevAskVolume = null;
+			var books = new Dictionary<SecurityId, (decimal Bid, decimal BidVolume, decimal Ask, decimal AskVolume)>();
 
 			await foreach (var l1 in level1.WithCancellation(cancellationToken))
 			{
 				if (!l1.IsContainsQuotes())
 					continue;
 
-				var oldBidPrice = prevBidPrice;
-				var oldBidVolume = prevBidVolume;
-				var oldAskPrice = prevAskPrice;
-				var oldAskVolume = prevAskVolume;
+				books.TryGetValue(l1.SecurityId, out var previous);
+				var bid = l1.TryGetDecimal(Level1Fields.BestBidPrice) ?? previous.Bid;
+				var ask = l1.TryGetDecimal(Level1Fields.BestAskPrice) ?? previous.Ask;
+				var bidVolume = l1.TryGetDecimal(Level1Fields.BestBidVolume) ?? previous.BidVolume;
+				var askVolume = l1.TryGetDecimal(Level1Fields.BestAskVolume) ?? previous.AskVolume;
 
-				prevBidPrice = l1.TryGetDecimal(Level1Fields.BestBidPrice) ?? prevBidPrice;
-				prevBidVolume = l1.TryGetDecimal(Level1Fields.BestBidVolume) ?? prevBidVolume;
-				prevAskPrice = l1.TryGetDecimal(Level1Fields.BestAskPrice) ?? prevAskPrice;
-				prevAskVolume = l1.TryGetDecimal(Level1Fields.BestAskVolume) ?? prevAskVolume;
-
-				if (prevBidPrice == 0)
-					prevBidPrice = null;
-
-				if (prevAskPrice == 0)
-					prevAskPrice = null;
-
-				if (oldBidPrice == prevBidPrice && oldBidVolume == prevBidVolume && oldAskPrice == prevAskPrice && oldAskVolume == prevAskVolume)
+				// A size can arrive before its price. Keep it, but only publish a visible change.
+				books[l1.SecurityId] = (bid, bidVolume, ask, askVolume);
+				if (previous.Bid == bid && previous.Ask == ask
+					&& (bid == 0 || previous.BidVolume == bidVolume)
+					&& (ask == 0 || previous.AskVolume == askVolume))
 					continue;
 
 				yield return new QuoteChangeMessage
@@ -541,8 +534,8 @@ static partial class Extensions
 					SecurityId = l1.SecurityId,
 					LocalTime = l1.LocalTime,
 					ServerTime = l1.ServerTime,
-					Bids = prevBidPrice == null ? [] : [new QuoteChange(prevBidPrice.Value, prevBidVolume ?? 0)],
-					Asks = prevAskPrice == null ? [] : [new QuoteChange(prevAskPrice.Value, prevAskVolume ?? 0)],
+					Bids = bid == 0 ? [] : [new QuoteChange(bid, bidVolume)],
+					Asks = ask == 0 ? [] : [new QuoteChange(ask, askVolume)],
 					BuildFrom = l1.BuildFrom ?? DataType.Level1,
 				};
 			}

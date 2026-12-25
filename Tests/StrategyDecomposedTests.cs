@@ -8,6 +8,32 @@ using StockSharp.Algo.Statistics;
 [TestClass]
 public class StrategyDecomposedTests : BaseTestClass
 {
+	[TestMethod]
+	public void MarketDataProviderReadsLevel1FromTheCurrentStrategyConnector()
+	{
+		using var strategy = new Strategy();
+		IMarketDataProvider provider = strategy;
+		var security = Helper.CreateSecurity();
+
+		IConnector Source(decimal price)
+		{
+			var connector = new Mock<IConnector>();
+			connector.Setup(c => c.GetSecurityValue(security, Level1Fields.TheorPrice)).Returns(price);
+			connector.Setup(c => c.GetLevel1Fields(security)).Returns([Level1Fields.TheorPrice]);
+			return connector.Object;
+		}
+
+		provider.GetSecurityValue(security, Level1Fields.TheorPrice).AssertNull();
+		strategy.Connector = Source(5700m);
+		provider.GetSecurityValue<decimal?>(security, Level1Fields.TheorPrice).AssertEqual(5700m);
+		provider.GetLevel1Fields(security).Single().AssertEqual(Level1Fields.TheorPrice);
+		strategy.Connector = Source(5730m);
+		provider.GetSecurityValue<decimal?>(security, Level1Fields.TheorPrice).AssertEqual(5730m);
+		strategy.Connector = null;
+		provider.GetSecurityValue(security, Level1Fields.TheorPrice).AssertNull();
+		provider.GetLevel1Fields(security).Any().AssertFalse();
+	}
+
 	#region FakeHost
 
 	private class FakeHost : IStrategyHost
@@ -1167,6 +1193,47 @@ public class StrategyDecomposedTests : BaseTestClass
 	#endregion
 
 	#region SubscriptionRegistry tests
+
+	[TestMethod]
+	public void SubscriptionRegistry_StoppingTheStrategyAndItsElementsCancelsEachRequestOnce()
+	{
+		var registry = new SubscriptionRegistry(new FakeHost());
+		var removed = new Subscription(DataType.Level1);
+		var remaining = new Subscription(DataType.Level1);
+		var cancellations = new List<Subscription>();
+		registry.UnsubscriptionRequested += cancellations.Add;
+		registry.Subscribe(removed);
+		registry.Subscribe(remaining);
+
+		registry.UnSubscribe(removed);
+		registry.UnSubscribeAll(globalAndLocal: false);
+		registry.UnSubscribe(remaining);
+
+		cancellations.Count(s => s == removed).AssertEqual(1);
+		cancellations.Count(s => s == remaining).AssertEqual(1);
+		registry.Subscriptions.Any().AssertFalse();
+	}
+
+	[TestMethod]
+	public void SubscriptionRegistry_OnlyRetryCancellationAfterFailure()
+	{
+		var registry = new SubscriptionRegistry(new FakeHost());
+		var sub = new Subscription(DataType.Level1);
+		registry.Subscribe(sub);
+		var attempts = 0;
+		registry.UnsubscriptionRequested += s =>
+		{
+			if (++attempts == 1)
+				throw new InvalidOperationException();
+		};
+
+		ThrowsExactly<InvalidOperationException>(() => registry.UnSubscribe(sub));
+		registry.UnSubscribe(sub);
+		registry.UnSubscribe(sub);
+		registry.CanProcess(sub).AssertTrue();
+		registry.UnSubscribeAll(globalAndLocal: true);
+		attempts.AssertEqual(2);
+	}
 
 	[TestMethod]
 	public void SubscriptionRegistry_Subscribe_AddsToTracking()

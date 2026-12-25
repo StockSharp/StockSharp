@@ -622,7 +622,8 @@ public sealed class CandleBuilderManager : ICandleBuilderManager
 
 	private async ValueTask<bool> ProcessCandleSubscriptionsAsync(CandleMessage candleMsg, Func<SeriesInfo, CandleMessage, List<Message>, CancellationToken, ValueTask> processor, List<Message> extraOut, CancellationToken cancellationToken)
 	{
-		var subscriptionIds = candleMsg.GetSubscriptionIds();
+		// Historical replies can identify the request by OriginalTransactionId alone.
+		var subscriptionIds = candleMsg.GetAnsweredSubscriptionIds();
 		HashSet<long> newSubscriptionIds = null;
 
 		foreach (var subscriptionId in subscriptionIds)
@@ -987,7 +988,12 @@ public sealed class CandleBuilderManager : ICandleBuilderManager
 			return;
 		}
 
-		info.LastTime = candleMsg.OpenTime;
+		// A finished time-frame bar covers its whole interval, even when the exchange reports the close
+		// in milliseconds and the requested end is one tick before the next open. There is no tail
+		// to rebuild from trades after this bar, and a bounded request will not receive another open.
+		var coversEnd = info.Original.To is { } end && candleMsg is TimeFrameCandleMessage { State: CandleStates.Finished }
+			&& end - candleMsg.OpenTime < info.Original.GetTimeFrame();
+		info.LastTime = coversEnd ? info.Original.To : candleMsg.OpenTime;
 
 		if (info.NonFinishedCandle is CandleMessage nonFinished)
 		{
@@ -1007,7 +1013,7 @@ public sealed class CandleBuilderManager : ICandleBuilderManager
 
 		candleMsg = _cloneOutCandles ? candleMsg.TypedClone() : candleMsg;
 
-		if (candleMsg.Type == MessageTypes.CandleTimeFrame && !SendFinishedCandlesImmediatelly)
+		if (candleMsg.Type == MessageTypes.CandleTimeFrame && !SendFinishedCandlesImmediatelly && !coversEnd)
 		{
 			// make all incoming candles as Active until next come
 			candleMsg.State = CandleStates.Active;

@@ -41,15 +41,23 @@ public class ChannelMessageAdapter : MessageAdapterWrapper
 	/// </summary>
 	public bool OwnOutputChannel { get; set; } = true;
 
+	// Unsubscribing cannot retract callbacks already captured by a channel.
+	// Reset can detach the inner adapter before it disposes the wrapper.
+	private volatile bool _disposed;
+	private IMessageAdapter ActiveAdapter => _disposed ? null : InnerAdapter;
+
 	private ValueTask InputChannelOnNewOutMessage(Message message, CancellationToken cancellationToken)
-		=> InnerAdapter.SendInMessageAsync(message, cancellationToken);
+		=> ActiveAdapter?.SendInMessageAsync(message, cancellationToken) ?? default;
 
 	private ValueTask OutputChannelOnNewOutMessage(Message message, CancellationToken cancellationToken)
-		=> RaiseNewOutMessageAsync(message, cancellationToken);
+		=> ActiveAdapter is null ? default : RaiseNewOutMessageAsync(message, cancellationToken);
 
 	/// <inheritdoc />
 	protected override ValueTask OnInnerAdapterNewOutMessageAsync(Message message, CancellationToken cancellationToken)
 	{
+		if (ActiveAdapter is null)
+			return default;
+
 		if (!OutputChannel.IsOpened())
 			OutputChannel.Open();
 
@@ -59,6 +67,8 @@ public class ChannelMessageAdapter : MessageAdapterWrapper
 	/// <inheritdoc />
 	public override void Dispose()
 	{
+		_disposed = true;
+
 		InputChannel.NewOutMessageAsync -= InputChannelOnNewOutMessage;
 		OutputChannel.NewOutMessageAsync -= OutputChannelOnNewOutMessage;
 

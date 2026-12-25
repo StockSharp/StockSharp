@@ -1044,61 +1044,39 @@ partial class Connector
 				return;
 		}
 
+		security ??= await EnsureGetSecurityAsync(message, cancellationToken);
+
 #pragma warning disable CS0618 // Type or member is obsolete
 		if (UpdateSecurityByLevel1)
-		{
-			security ??= await EnsureGetSecurityAsync(message, cancellationToken);
-
 			security.ApplyChanges(message);
-		}
 #pragma warning restore CS0618 // Type or member is obsolete
 
-		if (ValuesChanged is not null)
+		// A consumer can query the latest snapshot before it starts listening for changes.
+		var time = message.ServerTime;
+		var info = _entityCache.GetSecurityValues(security, time);
+		var changes = ValuesChanged is null ? null : message.Changes;
+
+		foreach (var (field, value) in message.Changes)
 		{
-			security ??= await EnsureGetSecurityAsync(message, cancellationToken);
-
-			var time = message.ServerTime;
-			var info = _entityCache.GetSecurityValues(security, time);
-
-			var changes = message.Changes;
-			var cloned = false;
-
-			foreach (var change in message.Changes)
+			if ((!info.CanLastTrade && field.IsLastTradeField()) ||
+				(!info.CanBestQuotes && (field.IsBestBidField() || field.IsBestAskField())))
 			{
-				var field = change.Key;
-
-				if (!info.CanLastTrade && field.IsLastTradeField())
+				if (changes is not null)
 				{
-					if (!cloned)
-					{
+					if (ReferenceEquals(changes, message.Changes))
 						changes = changes.ToDictionary();
-						cloned = true;
-					}
 
 					changes.Remove(field);
-
-					continue;
 				}
 
-				if (!info.CanBestQuotes && (field.IsBestBidField() || field.IsBestAskField()))
-				{
-					if (!cloned)
-					{
-						changes = changes.ToDictionary();
-						cloned = true;
-					}
-
-					changes.Remove(field);
-
-					continue;
-				}
-
-				info.SetValue(time, field, change.Value);
+				continue;
 			}
 
-			if (changes.Count > 0)
-				RaiseValuesChanged(security, changes, message.ServerTime, message.LocalTime);
+			info.SetValue(time, field, value);
 		}
+
+		if (changes?.Count > 0)
+			RaiseValuesChanged(security, changes, message.ServerTime, message.LocalTime);
 	}
 
 	/// <inheritdoc />
@@ -1222,45 +1200,36 @@ partial class Connector
 
 		Security security = null;
 
-		if (ValuesChanged is not null && !fromLevel1 && !Adapter.Level1Extend && (bestBid != null || bestAsk != null))
+		if (!fromLevel1 && !Adapter.Level1Extend && (bestBid != null || bestAsk != null))
 		{
-			security ??= await EnsureGetSecurityAsync(message, cancellationToken);
-
+			security = await EnsureGetSecurityAsync(message, cancellationToken);
 			var info = _entityCache.GetSecurityValues(security, time);
-
 			info.ClearBestQuotes(time);
 
-			var changes = new List<KeyValuePair<Level1Fields, object>>(4);
+			var changes = ValuesChanged is null ? null : new List<KeyValuePair<Level1Fields, object>>(4);
 
-			if (bestBid != null)
+			void Set(Level1Fields field, decimal value)
 			{
-				var q = bestBid.Value;
-
-				info.SetValue(time, Level1Fields.BestBidPrice, q.Price);
-				changes.Add(new (Level1Fields.BestBidPrice, q.Price));
-
-				if (q.Volume != 0)
-				{
-					info.SetValue(time, Level1Fields.BestBidVolume, q.Volume);
-					changes.Add(new (Level1Fields.BestBidVolume, q.Volume));
-				}
+				info.SetValue(time, field, value);
+				changes?.Add(new(field, value));
 			}
 
-			if (bestAsk != null)
+			if (bestBid is { } bid)
 			{
-				var q = bestAsk.Value;
-
-				info.SetValue(time, Level1Fields.BestAskPrice, q.Price);
-				changes.Add(new (Level1Fields.BestAskPrice, q.Price));
-
-				if (q.Volume != 0)
-				{
-					info.SetValue(time, Level1Fields.BestAskVolume, q.Volume);
-					changes.Add(new (Level1Fields.BestAskVolume, q.Volume));
-				}
+				Set(Level1Fields.BestBidPrice, bid.Price);
+				if (bid.Volume != 0)
+					Set(Level1Fields.BestBidVolume, bid.Volume);
 			}
 
-			RaiseValuesChanged(security, changes, message.ServerTime, message.LocalTime);
+			if (bestAsk is { } ask)
+			{
+				Set(Level1Fields.BestAskPrice, ask.Price);
+				if (ask.Volume != 0)
+					Set(Level1Fields.BestAskVolume, ask.Volume);
+			}
+
+			if (changes is not null)
+				RaiseValuesChanged(security, changes, message.ServerTime, message.LocalTime);
 		}
 
 #pragma warning disable CS0618 // Type or member is obsolete
@@ -1354,74 +1323,46 @@ partial class Connector
 		if (RaiseReceived(message, message, TickTradeReceived) != true)
 			return;
 
-		Security security = null;
+		var security = await EnsureGetSecurityAsync(message, cancellationToken);
+		var time = message.ServerTime;
+		var info = _entityCache.GetSecurityValues(security, time);
+		info.ClearLastTrade(time);
 
-		if (ValuesChanged is not null)
+		var changes = ValuesChanged is null ? null : new List<KeyValuePair<Level1Fields, object>>(4);
+
+		void Set(Level1Fields field, object value)
 		{
-			security ??= await EnsureGetSecurityAsync(message, cancellationToken);
-
-			var time = message.ServerTime;
-			var info = _entityCache.GetSecurityValues(security, time);
-
-			info.ClearLastTrade(time);
-
-			var price = message.TradePrice ?? 0;
-
-			var changes = new List<KeyValuePair<Level1Fields, object>>(4)
-			{
-				new (Level1Fields.LastTradeTime, message.ServerTime),
-				new (Level1Fields.LastTradePrice, price)
-			};
-
-			info.SetValue(time, Level1Fields.LastTradeTime, message.ServerTime);
-			info.SetValue(time, Level1Fields.LastTradePrice, price);
-
-			if (message.IsSystem is bool isSystem)
-			{
-				info.SetValue(time, Level1Fields.IsSystem, isSystem);
-				changes.Add(new(Level1Fields.IsSystem, isSystem));
-			}
-
-			if (message.TradeId is long tradeId)
-			{
-				info.SetValue(time, Level1Fields.LastTradeId, tradeId);
-				changes.Add(new(Level1Fields.LastTradeId, tradeId));
-			}
-
-			if (!message.TradeStringId.IsEmpty())
-			{
-				info.SetValue(time, Level1Fields.LastTradeStringId, message.TradeStringId);
-				changes.Add(new(Level1Fields.LastTradeStringId, message.TradeStringId));
-			}
-
-			if (message.TradeVolume is decimal tradeVol)
-			{
-				info.SetValue(time, Level1Fields.LastTradeVolume, tradeVol);
-				changes.Add(new(Level1Fields.LastTradeVolume, tradeVol));
-			}
-
-			if (message.OriginSide is Sides side)
-			{
-				info.SetValue(time, Level1Fields.LastTradeOrigin, side);
-				changes.Add(new(Level1Fields.LastTradeOrigin, side));
-			}
-
-			if (message.IsUpTick is bool isUpTick)
-			{
-				info.SetValue(time, Level1Fields.LastTradeUpDown, isUpTick);
-				changes.Add(new(Level1Fields.LastTradeUpDown, isUpTick));
-			}
-
-			RaiseValuesChanged(security, changes, message.ServerTime, message.LocalTime);
+			info.SetValue(time, field, value);
+			changes?.Add(new(field, value));
 		}
+
+		Set(Level1Fields.LastTradeTime, time);
+		Set(Level1Fields.LastTradePrice, message.TradePrice ?? 0);
+
+		if (message.IsSystem is bool isSystem)
+			Set(Level1Fields.IsSystem, isSystem);
+
+		if (message.TradeId is long tradeId)
+			Set(Level1Fields.LastTradeId, tradeId);
+
+		if (!message.TradeStringId.IsEmpty())
+			Set(Level1Fields.LastTradeStringId, message.TradeStringId);
+
+		if (message.TradeVolume is decimal tradeVol)
+			Set(Level1Fields.LastTradeVolume, tradeVol);
+
+		if (message.OriginSide is Sides side)
+			Set(Level1Fields.LastTradeOrigin, side);
+
+		if (message.IsUpTick is bool isUpTick)
+			Set(Level1Fields.LastTradeUpDown, isUpTick);
+
+		if (changes is not null)
+			RaiseValuesChanged(security, changes, message.ServerTime, message.LocalTime);
 
 #pragma warning disable CS0618 // Type or member is obsolete
 		if (UpdateSecurityLastQuotes)
-		{
-			security ??= await EnsureGetSecurityAsync(message, cancellationToken);
-
 			security.LastTick = message;
-		}
 #pragma warning restore CS0618 // Type or member is obsolete
 	}
 

@@ -4085,12 +4085,169 @@ public class BacktestingTests : BaseTestClass
 			$"and its trades: [{first.tradeIds}] then [{second.tradeIds}]");
 	}
 
+	private static IMessageAdapter CreateBookAdapter(MockHistoryAdapter history, Security security, List<QuoteChangeMessage> books, List<Exception> errors, bool emulationOnly = true)
+	{
+		var adapter = new EmulationMessageAdapter(
+			history, new PassThroughMessageChannel(), emulationOnly,
+			new CollectionSecurityProvider([security]),
+			new CollectionPortfolioProvider([CreateTestPortfolio()]),
+			new InMemoryExchangeInfoProvider()) { OwnInnerAdapter = true };
+
+		adapter.NewOutMessageAsync += (message, _) =>
+		{
+			if (message is ErrorMessage error)
+				errors.Add(error.Error);
+
+			if (message is QuoteChangeMessage book)
+				books.Add(book);
+
+			return default;
+		};
+
+		return adapter;
+	}
+
+	[TestMethod]
+	[DataRow(false, true)]
+	[DataRow(true, true)]
+	[DataRow(true, false)]
+	public async Task EmulationAdapter_OneUsableBookPerUpdate(bool inParts, bool emulationOnly)
+	{
+		var security = CreateTestSecurity();
+		var id = security.ToSecurityId();
+		var history = new MockHistoryAdapter();
+		var books = new List<QuoteChangeMessage>();
+		var errors = new List<Exception>();
+		using var adapter = CreateBookAdapter(history, security, books, errors, emulationOnly);
+
+		const long subscriptionId = 501;
+		await adapter.SendInMessageAsync(new ConnectMessage(), CancellationToken);
+		var request = new MarketDataMessage
+		{
+			SecurityId = id,
+			IsSubscribe = true,
+			TransactionId = subscriptionId,
+			DataType2 = DataType.MarketDepth,
+		};
+		await adapter.SendInMessageAsync(request, CancellationToken);
+		IsFalse(request.DoNotBuildOrderBookIncrement);
+
+		var time = DateTime.UtcNow;
+		ValueTask Feed(QuoteChangeStates? state, QuoteChange[] bids, QuoteChange[] asks)
+			=> history.ReplayAsync(new QuoteChangeMessage
+			{
+				SecurityId = id,
+				LocalTime = time,
+				ServerTime = time,
+				State = state,
+				Bids = bids,
+				Asks = asks,
+				SubscriptionId = subscriptionId,
+			}, CancellationToken);
+
+		if (inParts)
+		{
+			await Feed(QuoteChangeStates.SnapshotStarted, [new(99m, 4m)], []);
+			AreEqual(0, books.Count, "A partial snapshot must not reach a strategy.");
+			await Feed(QuoteChangeStates.SnapshotComplete, [], [new(101m, 5m)]);
+		}
+		else
+			await Feed(null, [new(99m, 4m)], [new(101m, 5m)]);
+
+		AreEqual(0, errors.Count, errors.FirstOrDefault()?.Message);
+		AreEqual(1, books.Count);
+		time = time.AddSeconds(37);
+		await Feed(inParts ? QuoteChangeStates.Increment : null, [new(99m, 2m)], inParts ? [] : [new(101m, 5m)]);
+
+		AreEqual(0, errors.Count, errors.FirstOrDefault()?.Message);
+		AreEqual(2, books.Count);
+		foreach (var book in books)
+		{
+			IsTrue(book.IsFinal());
+			AreEqual(id, book.SecurityId);
+			AreEqual(subscriptionId, book.GetSubscriptionIds().Single());
+			AreEqual(5m, book.Group(2m).Asks.Single().Volume, "An unchanged ask remains in the book.");
+		}
+
+		AreEqual(4m, books[0].Bids.Single().Volume);
+		AreEqual(2m, books[1].Bids.Single().Volume);
+		AreEqual(time, books[1].ServerTime);
+	}
+
+	[TestMethod]
+	[DataRow(false, false)]
+	[DataRow(true, false)]
+	[DataRow(true, true)]
+	public async Task EmulationAdapter_IndependentDepthRequestKeepsItsOwnData(bool raw, bool shared)
+	{
+		var security = CreateTestSecurity();
+		var id = security.ToSecurityId();
+		var history = new MockHistoryAdapter();
+		var books = new List<QuoteChangeMessage>();
+		var errors = new List<Exception>();
+		using var adapter = CreateBookAdapter(history, security, books, errors);
+		await adapter.SendInMessageAsync(new ConnectMessage(), CancellationToken);
+		var request = new MarketDataMessage
+		{
+			SecurityId = id,
+			IsSubscribe = true,
+			TransactionId = 502,
+			DataType2 = DataType.MarketDepth,
+			Count = raw ? null : 1,
+			DoNotBuildOrderBookIncrement = raw,
+		};
+		await adapter.SendInMessageAsync(request, CancellationToken);
+		var time = DateTime.UtcNow;
+
+		if (shared)
+		{
+			await adapter.SendInMessageAsync(new MarketDataMessage
+			{
+				SecurityId = id, IsSubscribe = true, TransactionId = 501, DataType2 = DataType.MarketDepth,
+			}, CancellationToken);
+
+			time = DateTime.UtcNow;
+			await history.ReplayAsync(new QuoteChangeMessage
+			{
+				SecurityId = id, LocalTime = time, ServerTime = time, SubscriptionId = 501,
+				State = QuoteChangeStates.SnapshotComplete,
+				Bids = [new(99m, 1m)], Asks = [new(101m, 5m)],
+			}, CancellationToken);
+			AreEqual(1, books.Count);
+			books.Clear();
+		}
+
+		var update = new QuoteChangeMessage
+		{
+			SecurityId = id, LocalTime = time, ServerTime = time,
+			State = raw ? QuoteChangeStates.Increment : null,
+			Bids = [new(99m, 4m)],
+		};
+		update.SetSubscriptionIds(shared ? [501, 502] : [502]);
+		await history.ReplayAsync(update, CancellationToken);
+
+		AreEqual(0, errors.Count, errors.FirstOrDefault()?.Message);
+		AreEqual(shared ? 2 : 1, books.Count);
+		var own = books.Single(book => book.GetSubscriptionIds().Single() == 502);
+		AreEqual(update.State, own.State);
+		AreEqual(raw, request.DoNotBuildOrderBookIncrement);
+		if (shared)
+		{
+			var complete = books.Single(book => book.GetSubscriptionIds().Single() == 501);
+			IsTrue(complete.IsFinal());
+			AreEqual(5m, complete.Asks.Single().Volume);
+		}
+	}
+
 	/// <summary>
 	/// Mock adapter that behaves like HistoryMessageAdapter - responds to subscriptions but doesn't echo.
 	/// </summary>
 	private class MockHistoryAdapter : MessageAdapter
 	{
 		public List<string> ReceivedMessages { get; } = [];
+
+		public ValueTask ReplayAsync(QuoteChangeMessage message, CancellationToken cancellationToken)
+			=> SendOutMessageAsync(message, cancellationToken);
 
 		public MockHistoryAdapter() : base(new IncrementalIdGenerator())
 		{

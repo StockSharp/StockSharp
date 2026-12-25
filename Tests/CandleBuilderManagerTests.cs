@@ -1470,6 +1470,48 @@ public class CandleBuilderManagerTests : BaseTestClass
 	}
 
 	[TestMethod]
+	[DataRow(true)]
+	[DataRow(false)]
+	public async Task HistoricalPageCoveredByLastFinishedBarDoesNotRequestTicks(bool tagged)
+	{
+		var period = TimeSpan.FromMinutes(30);
+		var manager = CreateManagerWith([period.TimeFrame(), DataType.Ticks], _ => true, out _, out _, out var receiver);
+		var end = new DateTime(2026, 12, 10, 0, 0, 0, DateTimeKind.Utc);
+		receiver.Time = end.AddDays(10);
+		var request = new MarketDataMessage
+		{
+			TransactionId = 101,
+			IsSubscribe = true,
+			SecurityId = Helper.CreateSecurityId(),
+			DataType2 = period.TimeFrame(),
+			From = end.AddDays(-10),
+			To = end.AddTicks(-1),
+			BuildMode = MarketDataBuildModes.LoadAndBuild,
+		};
+		await manager.ProcessInMessageAsync(request, CancellationToken);
+		var last = new TimeFrameCandleMessage
+		{
+			SecurityId = request.SecurityId,
+			TypedArg = period,
+			OpenTime = end - period,
+			CloseTime = end.AddMilliseconds(-1),
+			State = CandleStates.Finished,
+		};
+		if (tagged)
+			last.SetSubscriptionIds([request.TransactionId]);
+		else
+			last.OriginalTransactionId = request.TransactionId;
+
+		var (_, candles) = await manager.ProcessOutMessageAsync(last, CancellationToken);
+		var (_, replies) = await manager.ProcessOutMessageAsync(
+			new SubscriptionFinishedMessage { OriginalTransactionId = request.TransactionId }, CancellationToken);
+
+		IsFalse(replies.OfType<MarketDataMessage>().Any(), "The whole final interval is already covered.");
+		AreEqual(request.TransactionId, replies.OfType<SubscriptionFinishedMessage>().Single().OriginalTransactionId);
+		AreEqual(CandleStates.Finished, candles.OfType<TimeFrameCandleMessage>().Single().State);
+	}
+
+	[TestMethod]
 	public async Task LiveCandle_ToAlreadySet_DoesNotOverwrite()
 	{
 		// If To is already set by caller (history-only), it should NOT be changed

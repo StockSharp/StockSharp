@@ -354,6 +354,10 @@ public abstract partial class MessageAdapter : BaseLogReceiver, IMessageAdapter,
 	}
 
 	/// <inheritdoc />
+	public bool IsSecuritySupported(SecurityId securityId)
+		=> AssociatedBoards.Length == 0 || ValidateSecurityId(securityId);
+
+	/// <inheritdoc />
 	public virtual async ValueTask SendInMessageAsync(Message message, CancellationToken cancellationToken)
 	{
 		if (message.Type == MessageTypes.Connect && !Platform.IsCompatible())
@@ -370,17 +374,12 @@ public abstract partial class MessageAdapter : BaseLogReceiver, IMessageAdapter,
 
 		try
 		{
-			if (message.Type == MessageTypes.MarketData && AssociatedBoards.Length > 0)
+			if (message is MarketDataMessage mdMsg && !IsSecuritySupported(mdMsg.SecurityId))
 			{
-				var mdMsg = (MarketDataMessage)message;
 				var secId = mdMsg.SecurityId;
-
-				if (!ValidateSecurityId(secId))
-				{
-					var boardCode = AssociatedBoards.First();
-					await SendOutMessageAsync(mdMsg.TransactionId.CreateSubscriptionResponse(new NotSupportedException(LocalizedStrings.WrongSecurityBoard.Put(secId, boardCode, $"{secId.SecurityCode}@{boardCode}"))), cancellationToken);
-					return;
-				}
+				var boardCode = AssociatedBoards.First();
+				await SendOutMessageAsync(mdMsg.TransactionId.CreateSubscriptionResponse(new NotSupportedException(LocalizedStrings.WrongSecurityBoard.Put(secId, boardCode, $"{secId.SecurityCode}@{boardCode}"))), cancellationToken);
+				return;
 			}
 
 			await OnSendInMessageAsync(message, cancellationToken);

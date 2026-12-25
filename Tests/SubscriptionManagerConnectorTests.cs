@@ -148,6 +148,36 @@ public class SubscriptionManagerConnectorTests : BaseTestClass
 	}
 
 	[TestMethod]
+	public void StopThenDisconnectSendsOneUnsubscribePerSubscription()
+	{
+		var manager = CreateManager();
+		manager.ConnectionState = ConnectionStates.Connected;
+		manager.HandleConnected([]);
+
+		var stopped = CreateTickSubscription();
+		var active = CreateTickSubscription();
+		var stoppedId = SubscribeAndGoOnline(manager, stopped);
+		var activeId = SubscribeAndGoOnline(manager, active);
+
+		// The strategy stops before the connector disconnects. Neither reply has arrived yet.
+		var first = manager.UnSubscribe(stopped);
+		var remaining = manager.UnSubscribeAll();
+
+		static long[] Cancellations(ConnectorSubscriptionManager.Actions actions)
+			=> [.. actions.Items.Select(item => item.Message).OfType<ISubscriptionMessage>()
+				.Where(message => !message.IsSubscribe).Select(message => message.OriginalTransactionId)];
+
+		AreEqual(stoppedId, Cancellations(first).Single());
+		AreEqual(activeId, Cancellations(remaining).Single());
+		AreEqual(0, Cancellations(manager.UnSubscribe(stopped)).Length);
+
+		manager.ConnectionState = ConnectionStates.Disconnected;
+		manager.ConnectionState = ConnectionStates.Connected;
+		manager.HandleConnected([]);
+		AreSame(active, manager.Subscriptions.Single());
+	}
+
+	[TestMethod]
 	public void Unsubscribe_DoesNotReuseSubscribeTime()
 	{
 		var manager = CreateManager();
@@ -1050,6 +1080,46 @@ public class SubscriptionManagerConnectorTests : BaseTestClass
 	#endregion
 
 	#region Candles
+
+	[TestMethod]
+	public void EarlierCandlePagesHaveIndependentCursorsAndLeaveTheLiveSubscriptionOnline()
+	{
+		const string kind = nameof(TimeFrameCandleMessage);
+		var manager = CreateManager();
+		var security = Helper.CreateSecurityId();
+		var now = new DateTime(2026, 1, 5, 15, 0, 0, DateTimeKind.Utc);
+		var live = CreateCandleSubscription(kind, security);
+		var liveId = SubscribeAndGoOnline(manager, live);
+
+		void Receive(Subscription expected, DateTime time, CandleStates state)
+		{
+			var message = CreateCandle(kind, security, expected.TransactionId, time, time.AddMinutes(1), 100m, 101m, state);
+			var (owner, candle) = manager.UpdateCandles(message).Single();
+			AreSame(expected, owner);
+			AreEqual(time, candle.OpenTime);
+		}
+
+		Receive(live, now, CandleStates.Active);
+		for (var page = 1; page <= 2; page++)
+		{
+			var earlier = live.Clone();
+			earlier.TransactionId = 0;
+			earlier.From = now.AddMinutes(-2 * page);
+			earlier.To = earlier.From.Value.AddMinutes(2).AddTicks(-1);
+			var id = SubscribeAndActivate(manager, earlier);
+			AreNotEqual(liveId, id);
+			Receive(earlier, earlier.From.Value, CandleStates.Finished);
+			Receive(live, now, CandleStates.Active);
+			Receive(earlier, earlier.From.Value.AddMinutes(1), CandleStates.Finished);
+			manager.ProcessSubscriptionFinishedMessage(new SubscriptionFinishedMessage { OriginalTransactionId = id }, out _);
+			AreEqual(SubscriptionStates.Finished, earlier.State);
+			AreEqual(SubscriptionStates.Online, live.State);
+			AreSame(live, manager.Subscriptions.Single());
+		}
+
+		Receive(live, now, CandleStates.Finished);
+		Receive(live, now.AddMinutes(1), CandleStates.Active);
+	}
 
 	/// <summary>
 	/// A time-frame candle type of its own, not derived from <see cref="TimeFrameCandleMessage"/>.

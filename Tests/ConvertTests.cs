@@ -1114,6 +1114,37 @@ public class ConvertTests : BaseTestClass
 	}
 
 	[TestMethod]
+	public async Task Level1ChangeMessages_ToOrderBooks_UpdatesSizesIndependentlyPerSecurity()
+	{
+		var start = new DateTime(2025, 12, 21, 9, 0, 0, DateTimeKind.Utc);
+		Level1ChangeMessage At(int seconds, SecurityId id) => new() { SecurityId = id, ServerTime = start.AddSeconds(seconds) };
+		var messages = new[]
+		{
+			At(0, TestSecurityId).Add(Level1Fields.BestBidPrice, 99.90m).Add(Level1Fields.BestBidVolume, 5m)
+				.Add(Level1Fields.BestAskPrice, 100.10m).Add(Level1Fields.BestAskVolume, 6m),
+			At(1, TestSecurityId2).Add(Level1Fields.BestAskVolume, 2m),
+			At(2, TestSecurityId2).Add(Level1Fields.BestAskPrice, 50m),
+			At(4, TestSecurityId).Add(Level1Fields.LastTradePrice, 100.10m).Add(Level1Fields.BestAskVolume, 5m),
+			At(5, TestSecurityId).Add(Level1Fields.BestAskVolume, 5m),
+			At(6, TestSecurityId).Add(Level1Fields.BestBidVolume, 3.25m),
+			At(7, TestSecurityId).Add(Level1Fields.BestAskPrice, 0m),
+			At(8, TestSecurityId).Add(Level1Fields.BestAskVolume, 0m),
+		};
+
+		var books = await ToAsyncEnumerable(messages).ToOrderBooks().ToArrayAsync(CancellationToken);
+		books.Length.AreEqual(5);
+		books[1].Bids.Length.AreEqual(0);
+		books[1].Asks.Single().Volume.AreEqual(2m);
+		books[2].ServerTime.AreEqual(start.AddSeconds(4));
+		books[2].Asks.Single().Price.AreEqual(100.10m);
+		books[2].Asks.Single().Volume.AreEqual(5m);
+		books[3].Bids.Single().Volume.AreEqual(3.25m);
+		books[3].Asks.Single().Volume.AreEqual(5m);
+		books[4].Asks.Length.AreEqual(0);
+		messages[5].IsContainsQuotes().AssertTrue();
+	}
+
+	[TestMethod]
 	public async Task Level1ChangeMessages_ToOrderBooks_SkipsDuplicates_Async()
 	{
 		var token = CancellationToken;

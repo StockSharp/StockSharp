@@ -340,6 +340,9 @@ public abstract class MessageAdapterWrapper : IMessageAdapterWrapper
 
 	string[] IMessageAdapter.AssociatedBoards => InnerAdapter.AssociatedBoards;
 
+	/// <inheritdoc />
+	public virtual bool IsSecuritySupported(SecurityId securityId) => InnerAdapter.IsSecuritySupported(securityId);
+
 	TimeSpan IMessageAdapter.DisconnectTimeout => InnerAdapter.DisconnectTimeout;
 
 	int IMessageAdapter.MaxParallelMessages { get => InnerAdapter.MaxParallelMessages; set => InnerAdapter.MaxParallelMessages = value; }

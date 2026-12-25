@@ -141,6 +141,12 @@ public class AdapterRouter : IAdapterRouter
 			if (skipSupportedMessages)
 				return true;
 
+			// A subscription can be fanned out to several exchanges. Retain the single-adapter
+			// validation error and let explicit routes take precedence over discovery.
+			if (adapters.Length > 1 && mdMsg.DataType2.IsSecurityRequired && mdMsg.SecurityId != default &&
+				!mdMsg.SecurityId.IsSpecial && !a.IsSecuritySupported(mdMsg.SecurityId))
+				return false;
+
 			if (!mdMsg.DataType2.IsTFCandles)
 			{
 				var isCandles = mdMsg.DataType2.IsCandles;

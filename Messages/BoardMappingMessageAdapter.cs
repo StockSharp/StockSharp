@@ -53,6 +53,10 @@ public class BoardMappingMessageAdapter : MessageAdapterWrapper
 		return id;
 	}
 
+	/// <inheritdoc />
+	public override bool IsSecuritySupported(SecurityId securityId)
+		=> base.IsSecuritySupported(securityId.SecurityCode.IsEmpty() ? securityId : ToVenue(securityId));
+
 	private SecurityId ToVenue(SecurityId id)
 	{
 		id.BoardCode = !id.BoardCode.IsEmpty() && _toVenue.TryGetValue(id.BoardCode, out var venue)

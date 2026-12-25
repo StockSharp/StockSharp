@@ -9,7 +9,7 @@ namespace StockSharp.Algo.Strategies;
 /// <param name="host">Strategy host.</param>
 public class SubscriptionRegistry(IStrategyHost host)
 {
-	private readonly CachedSynchronizedDictionary<Subscription, bool> _subscriptions = [];
+	private readonly CachedSynchronizedDictionary<Subscription, (bool Global, bool Cancelling)> _subscriptions = [];
 	private readonly SynchronizedDictionary<long, Subscription> _subscriptionsById = [];
 	private readonly CachedSynchronizedSet<Subscription> _suspendSubscriptions = [];
 	private readonly IStrategyHost _host = host ?? throw new ArgumentNullException(nameof(host));
@@ -50,7 +50,7 @@ public class SubscriptionRegistry(IStrategyHost host)
 		if (subscription.TransactionId == default)
 			subscription.TransactionId = _host.GetNextTransactionId();
 
-		_subscriptions.Add(subscription, isGlobal);
+		_subscriptions.Add(subscription, (isGlobal, false));
 
 		try
 		{
@@ -79,38 +79,66 @@ public class SubscriptionRegistry(IStrategyHost host)
 	{
 		ArgumentNullException.ThrowIfNull(subscription);
 
-		if (subscription.TransactionId == 0)
-			return;
-
-		if (_rulesSuspendCount > 0 && _suspendSubscriptions.Remove(subscription))
+		using (_subscriptions.EnterScope())
 		{
-			_subscriptions.Remove(subscription);
-			_subscriptionsById.Remove(subscription.TransactionId);
-			return;
+			if (!_subscriptions.TryGetValue(subscription, out var state) || state.Cancelling)
+				return;
+
+			if (_suspendSubscriptions.Remove(subscription))
+			{
+				Remove(subscription);
+				return;
+			}
+
+			// Keep routing the final acknowledgement to the owner until the connector responds.
+			_subscriptions[subscription] = (state.Global, true);
 		}
 
-		UnsubscriptionRequested?.Invoke(subscription);
+		try
+		{
+			UnsubscriptionRequested?.Invoke(subscription);
+		}
+		catch
+		{
+			UnsubscriptionFailed(subscription);
+			throw;
+		}
+	}
+
+	internal void UnsubscriptionFailed(Subscription subscription)
+	{
+		using (_subscriptions.EnterScope())
+		{
+			if (_subscriptions.TryGetValue(subscription, out var state) && state.Cancelling)
+				_subscriptions[subscription] = (state.Global, false);
+		}
+	}
+
+	private void Remove(Subscription subscription)
+	{
+		_subscriptions.Remove(subscription);
+		_subscriptionsById.Remove(subscription.TransactionId);
 	}
 
 	/// <summary>
 	/// Unsubscribe tracked subscriptions and remove them from strategy processing.
 	/// </summary>
-	/// <param name="globalAndLocal"><see langword="true"/> to include global lookup subscriptions.</param>
+	/// <param name="globalAndLocal">Whether to include global lookup subscriptions.</param>
 	public void UnSubscribeAll(bool globalAndLocal)
 	{
-		foreach (var pair in _subscriptions.CachedPairs)
+		foreach (var subscription in _subscriptions.CachedKeys)
 		{
-			if (!globalAndLocal && pair.Value)
-				continue;
+			using (_subscriptions.EnterScope())
+			{
+				if (!_subscriptions.TryGetValue(subscription, out var state) || (!globalAndLocal && state.Global))
+					continue;
 
-			var subscription = pair.Key;
-			_subscriptions.Remove(subscription);
-			_subscriptionsById.Remove(subscription.TransactionId);
+				Remove(subscription);
+				if (_suspendSubscriptions.Remove(subscription) || state.Cancelling)
+					continue;
+			}
 
-			// A subscription queued while rules are suspended has never reached the connector.
-			// Remove it from the resume queue, but do not send an unsubscribe for it.
-			if (!_suspendSubscriptions.Remove(subscription))
-				UnsubscriptionRequested?.Invoke(subscription);
+			UnsubscriptionRequested?.Invoke(subscription);
 		}
 	}
 

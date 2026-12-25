@@ -2,6 +2,7 @@ namespace StockSharp.Tests;
 
 using StockSharp.Algo.Basket;
 using StockSharp.Algo.Candles.Compression;
+using StockSharp.Algo.Storages;
 
 /// <summary>
 /// Isolated tests for <see cref="AdapterRouter"/> routing logic.
@@ -15,6 +16,10 @@ public class AdapterRouterTests : BaseTestClass
 	{
 		private HashSet<DataType> _allDownloadingTypes = [];
 		private bool _isSecurityNewsOnly;
+
+		public string[] Boards { get; set; } = [];
+
+		public override string[] AssociatedBoards => Boards;
 
 		public TestRouterAdapter(IdGenerator idGen)
 			: base(idGen)
@@ -531,6 +536,53 @@ public class AdapterRouterTests : BaseTestClass
 	#endregion
 
 	#region GetSubscriptionAdapters — Market Data Type Filtering
+
+	[TestMethod]
+	public async Task GetSubscriptionAdapters_RespectsTheInstrumentBoardAndExplicitRoutes()
+	{
+		var router = CreateRouter();
+		var spot = CreateAdapter();
+		var other = CreateAdapter();
+		var unrestricted = CreateAdapter();
+		spot.Boards = ["BNB", "BNBFT"];
+		other.Boards = ["BITSTAMP"];
+
+		var request = new MarketDataMessage
+		{
+			SecurityId = "BTCUSDT@BNB".ToSecurityId(),
+			DataType2 = DataType.Ticks,
+			IsSubscribe = true,
+			TransactionId = 100,
+		};
+
+		var candidates = new IMessageAdapter[] { other, spot, unrestricted };
+		var actual = await router.GetSubscriptionAdaptersAsync(request, candidates, false, CancellationToken);
+		IsTrue(actual.SequenceEqual([spot, unrestricted]), "A subscription must not be sent to a different exchange.");
+
+		request.SecurityId = "BTC/USD@BITSTAMP".ToSecurityId();
+		actual = await router.GetSubscriptionAdaptersAsync(request, candidates, false, CancellationToken);
+		IsTrue(actual.SequenceEqual([other, unrestricted]));
+
+		// An explicit mapping has precedence over the public code of the board.
+		actual = await router.GetSubscriptionAdaptersAsync(request, [spot], true, CancellationToken);
+		AreEqual(spot, actual.Single());
+
+		var provider = new InMemorySecurityMappingStorageProvider();
+		var mapped = new SecurityMappingMessageAdapter(spot, provider);
+		provider.GetStorage(mapped.StorageName).Save(new SecurityIdMapping
+		{
+			StockSharpId = request.SecurityId,
+			AdapterId = "BTCUSDT@BNB".ToSecurityId(),
+		});
+		actual = await router.GetSubscriptionAdaptersAsync(request, [mapped, other], false, CancellationToken);
+		IsTrue(actual.SequenceEqual([mapped, other]), "Use the adapter's mapped identifier for the eligibility check.");
+
+		var venue = new BoardMappingMessageAdapter(spot, new Dictionary<string, string> { ["BNB"] = "SAMPLE" }, "BNB");
+		request.SecurityId = "BTCUSDT@SAMPLE".ToSecurityId();
+		actual = await router.GetSubscriptionAdaptersAsync(request, [venue, other], false, CancellationToken);
+		AreEqual(venue, actual.Single());
+		AreEqual("SAMPLE", request.SecurityId.BoardCode);
+	}
 
 	[TestMethod]
 	public async Task GetSubscriptionAdapters_SupportedType_Returns()

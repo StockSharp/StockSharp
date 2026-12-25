@@ -292,6 +292,88 @@ public class ConnectorMarketDataProtectionTests : BaseTestClass
 	}
 
 	[TestMethod]
+	[DataRow(true)]
+	[DataRow(false)]
+	[Timeout(10_000, CooperativeCancellation = true)]
+	public async Task Level1CacheDoesNotRequireAnEventListenerForATickOrBook(bool isBook)
+	{
+		var (connector, adapter) = CreateConnector();
+		var secId = Helper.CreateSecurityId();
+		await connector.ConnectAsync(CancellationToken);
+		using var run = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken);
+		var id = await SubscribeOnlineAndWait(connector, adapter, isBook ? DataType.MarketDepth : DataType.Ticks, secId, run.Token);
+		var security = await connector.GetSecurityAsync(secId, CancellationToken);
+		var received = AsyncHelper.CreateTaskCompletionSource<bool>();
+		var time = DateTime.UtcNow;
+		var next = time.AddSeconds(1);
+
+		if (isBook)
+		{
+			connector.OrderBookReceived += (_, book) =>
+			{
+				if (book.ServerTime == next)
+					received.TrySetResult(true);
+			};
+			await adapter.SendOrderBook(id, secId, time, CancellationToken);
+			await adapter.SendOrderBook(id, secId, next, CancellationToken);
+		}
+		else
+		{
+			connector.TickTradeReceived += (_, tick) =>
+			{
+				if (tick.ServerTime == next)
+					received.TrySetResult(true);
+			};
+			await adapter.SendTick(id, secId, time, CancellationToken);
+			await adapter.SendTick(id, secId, next, CancellationToken);
+		}
+		await received.Task.WithCancellation(CancellationToken);
+
+		if (isBook)
+		{
+			connector.GetSecurityValue(security, Level1Fields.BestBidPrice).AssertEqual((object)99m);
+			connector.GetSecurityValue(security, Level1Fields.BestAskPrice).AssertEqual((object)101m);
+		}
+		else
+			connector.GetSecurityValue(security, Level1Fields.LastTradePrice).AssertEqual((object)42m);
+
+		run.Cancel();
+	}
+
+	[TestMethod]
+	[Timeout(10_000, CooperativeCancellation = true)]
+	public async Task ADeskOpenedAfterQuotesArriveCanReadTheCurrentLevel1Values()
+	{
+		var (connector, adapter) = CreateConnector();
+		var secId = Helper.CreateSecurityId();
+		await connector.ConnectAsync(CancellationToken);
+		using var run = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken);
+		var id = await SubscribeOnlineAndWait(connector, adapter, DataType.Level1, secId, run.Token);
+		var security = await connector.GetSecurityAsync(secId, CancellationToken);
+
+		// The second message is a barrier: the first has been processed and no ValuesChanged handler was attached.
+		var received = AsyncHelper.CreateTaskCompletionSource<bool>();
+		connector.Level1Received += (_, message) =>
+		{
+			if (message.Changes.ContainsKey(Level1Fields.OpenInterest))
+				received.TrySetResult(true);
+		};
+		var time = DateTime.UtcNow;
+		await adapter.SendLevel1(id, secId, time, new Dictionary<Level1Fields, object>
+		{
+			[Level1Fields.BestBidPrice] = 5520m,
+			[Level1Fields.ImpliedVolatility] = 27.99m,
+		}, CancellationToken);
+		await adapter.SendLevel1(id, secId, time.AddSeconds(1),
+			new Dictionary<Level1Fields, object> { [Level1Fields.OpenInterest] = 2766m }, CancellationToken);
+		await received.Task.WithCancellation(CancellationToken);
+
+		connector.GetSecurityValue(security, Level1Fields.BestBidPrice).AssertEqual((object)5520m);
+		connector.GetSecurityValue(security, Level1Fields.ImpliedVolatility).AssertEqual((object)27.99m);
+		run.Cancel();
+	}
+
+	[TestMethod]
 	[Timeout(10_000, CooperativeCancellation = true)]
 	public async Task Level1_AfterTicks_ValuesChangedCarriesFilteredChanges()
 	{

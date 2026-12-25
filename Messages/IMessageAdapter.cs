@@ -179,6 +179,11 @@ public interface IMessageAdapter : IMessageTransport, IAsyncPersistable, ILogRec
 	/// </summary>
 	string[] AssociatedBoards { get; }
 
+	/// <summary>Whether this adapter can accept a subscription to the instrument, before requesting data.</summary>
+	/// <param name="securityId">Instrument as it is known to the caller.</param>
+	/// <returns>False for an incompatible venue. An unrestricted adapter accepts any instrument.</returns>
+	bool IsSecuritySupported(SecurityId securityId) => true;
+
 	/// <summary>
 	/// The adapter requires extra setup.
 	/// </summary>

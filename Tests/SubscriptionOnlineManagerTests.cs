@@ -3,6 +3,50 @@ namespace StockSharp.Tests;
 [TestClass]
 public class SubscriptionOnlineManagerTests : BaseTestClass
 {
+	[TestMethod]
+	public async Task BoundedCandleHistoryIsNotRoutedToTheLiveSubscriptionForTheSamePair()
+	{
+		var state = new SubscriptionOnlineManagerState();
+		var manager = new SubscriptionOnlineManager(new TestReceiver(), _ => true, state);
+		var security = Helper.CreateSecurityId();
+		var period = TimeSpan.FromMinutes(30);
+		var boundary = new DateTime(2026, 12, 10, 0, 0, 0, DateTimeKind.Utc);
+		var live = new MarketDataMessage
+		{
+			IsSubscribe = true,
+			TransactionId = 1,
+			SecurityId = security,
+			DataType2 = period.TimeFrame(),
+			From = boundary,
+		};
+		await manager.ProcessInMessageAsync(live, CancellationToken);
+		await manager.ProcessOutMessageAsync(new SubscriptionResponseMessage { OriginalTransactionId = 1 }, CancellationToken);
+		await manager.ProcessOutMessageAsync(new SubscriptionOnlineMessage { OriginalTransactionId = 1 }, CancellationToken);
+
+		var page = live.TypedClone();
+		page.TransactionId = 2;
+		page.From = boundary.AddDays(-10);
+		page.To = boundary.AddTicks(-1);
+		await manager.ProcessInMessageAsync(page, CancellationToken);
+		await manager.ProcessOutMessageAsync(new SubscriptionResponseMessage { OriginalTransactionId = 2 }, CancellationToken);
+		var bar = new TimeFrameCandleMessage
+		{
+			SecurityId = security,
+			TypedArg = period,
+			OriginalTransactionId = 2,
+			OpenTime = boundary - period,
+			State = CandleStates.Finished,
+		};
+		var (history, _) = await manager.ProcessOutMessageAsync(bar, CancellationToken);
+		AreEqual(2L, history.GetAnsweredSubscriptionIds().Single());
+
+		await manager.ProcessOutMessageAsync(new SubscriptionFinishedMessage { OriginalTransactionId = 2 }, CancellationToken);
+		IsFalse(state.ContainsSkipSubscription(2));
+		var update = new TimeFrameCandleMessage { SecurityId = security, TypedArg = period, OpenTime = boundary };
+		var (current, _) = await manager.ProcessOutMessageAsync(update, CancellationToken);
+		AreEqual(1L, current.GetAnsweredSubscriptionIds().Single());
+	}
+
 	/// <summary>
 	/// A subscriber joining a stream that is not itself online yet is acknowledged at once, but goes
 	/// online with the stream, not before it: until the venue has confirmed the shared subscription

@@ -2320,7 +2320,9 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 		if (!Subscriptions.CanProcess(subscription))
 			return;
 
-		if (isSubscribe && !_startedSubscriptions.Contains(subscription))
+		if (!isSubscribe)
+			Subscriptions.UnsubscriptionFailed(subscription);
+		else if (!_startedSubscriptions.Contains(subscription))
 			_refusedSubscriptions.Add(subscription);
 
 		SubscriptionFailed?.Invoke(subscription, error, isSubscribe);

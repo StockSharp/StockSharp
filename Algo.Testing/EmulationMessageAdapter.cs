@@ -176,9 +176,22 @@ public class EmulationMessageAdapter : MessageAdapterWrapper, IEmulationMessageA
 			case MessageTypes.BoardLookup:
 			case MessageTypes.MarketData:
 			{
-				// MarketEmulator works faster with order book increments
-				if (message is MarketDataMessage mdMsg && mdMsg.IsSubscribe)
-					mdMsg.DoNotBuildOrderBookIncrement = true;
+				if (message is MarketDataMessage { IsSubscribe: true } depth && depth.DataType2 == DataType.MarketDepth)
+				{
+					// A historical page or a raw feed is for its own subscriber. It must not
+					// replace the running market the emulator matches orders against.
+					if (depth.IsHistoryOnly() || depth.DoNotBuildOrderBookIncrement)
+					{
+						await base.OnSendInMessageAsync(message, cancellationToken);
+						return;
+					}
+
+					// The engine folds increments itself. Keep this internal storage option
+					// off the caller's subscription, which can be reused after a reconnect.
+					var source = (MarketDataMessage)depth.Clone();
+					source.DoNotBuildOrderBookIncrement = true;
+					message = source;
+				}
 
 				_subscriptionIds.Add(((ISubscriptionMessage)message).TransactionId);
 
@@ -254,6 +267,35 @@ public class EmulationMessageAdapter : MessageAdapterWrapper, IEmulationMessageA
 			{
 				if (OwnInnerAdapter)
 					await base.OnInnerAdapterNewOutMessageAsync(message, cancellationToken);
+
+				break;
+			}
+
+			case MessageTypes.QuoteChange:
+			{
+				// The emulator publishes one complete book after matching. Sending the
+				// input as well would leak partial snapshots and count each update twice.
+				var book = (QuoteChangeMessage)message;
+				var ids = book.GetAnsweredSubscriptionIds();
+
+				if (ids.Length == 0 ? _isEmulationOnly : ids.Any(_subscriptionIds.Contains))
+				{
+					await SendToEmulator(book, cancellationToken);
+
+					if (!OwnInnerAdapter || ids.Length < 2)
+						break;
+
+					// A single venue update can also answer a raw subscription.
+					var direct = ids.Where(id => !_subscriptionIds.Contains(id)).ToArray();
+					if (direct.Length == 0)
+						break;
+
+					book = (QuoteChangeMessage)book.Clone();
+					book.SetSubscriptionIds(direct);
+				}
+
+				if (OwnInnerAdapter)
+					await base.OnInnerAdapterNewOutMessageAsync(book, cancellationToken);
 
 				break;
 			}

@@ -29,6 +29,46 @@ public class MessageChannelTests : BaseTestClass
 		};
 	}
 
+	[TestMethod]
+	[DataRow(true, true)]
+	[DataRow(false, true)]
+	[DataRow(true, false)]
+	[DataRow(false, false)]
+	public async Task RemovingChannelWrapperDuringDispatchRetiresCapturedCallbacks(bool incoming, bool detach)
+	{
+		using var adapter = new RecordingPassThroughMessageAdapter();
+		IMessageChannel input = new PassThroughMessageChannel();
+		IMessageChannel output = new PassThroughMessageChannel();
+		var dispatch = incoming ? input : output;
+		ChannelMessageAdapter pipeline = null;
+
+		// The invocation list has already been captured when the basket resets its wrappers.
+		dispatch.NewOutMessageAsync += (_, _) =>
+		{
+			if (detach)
+				pipeline.TryRemoveWrapper<ChannelMessageAdapter>().Dispose();
+			else
+				pipeline.InnerAdapter.Dispose();
+			return default;
+		};
+
+		var channel = new ChannelMessageAdapter(adapter, input, output);
+		using var outer = pipeline = new ChannelMessageAdapter(channel, new PassThroughMessageChannel(), new PassThroughMessageChannel());
+		var received = 0;
+		channel.NewOutMessageAsync += (_, _) =>
+		{
+			received++;
+			return default;
+		};
+
+		await dispatch.SendInMessageAsync(new DisconnectMessage(), CancellationToken);
+
+		if (detach)
+			AreSame(adapter, outer.InnerAdapter);
+		AreEqual(0, received);
+		AreEqual(0, adapter.InMessages.Count);
+	}
+
 	#region Basic State Operations
 
 	[TestMethod]

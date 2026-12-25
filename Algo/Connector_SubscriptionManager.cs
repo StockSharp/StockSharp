@@ -575,22 +575,23 @@ public class ConnectorSubscriptionManager(ILogReceiver logReceiver, IdGenerator 
 
 		unsubscribe.OriginalTransactionId = subscription.TransactionId;
 
-		if (subscription.SubscriptionMessage is OrderStatusMessage)
-			actions.Add(Actions.Item.RemoveOrderStatusTransactionId(subscription.TransactionId));
+		using (_syncObject.EnterScope())
+		{
+			// A strategy may already have sent its stop request when the connector disconnects.
+			if (!_subscriptions.TryGetValue(unsubscribe.OriginalTransactionId, out var info) || info.IsUnsubscribing)
+				return;
 
-		if (!SendUnsubscribeWhenDisconnected && ConnectionState != ConnectionStates.Connected)
-		{
-			_subscriptions.Remove(subscription.TransactionId);
-			_requests.Remove(subscription.TransactionId);
-		}
-		else
-		{
-			using (_syncObject.EnterScope())
+			if (subscription.SubscriptionMessage is OrderStatusMessage)
+				actions.Add(Actions.Item.RemoveOrderStatusTransactionId(subscription.TransactionId));
+
+			if (!SendUnsubscribeWhenDisconnected && ConnectionState != ConnectionStates.Connected)
 			{
-				if (_subscriptions.TryGetValue(subscription.TransactionId, out var info))
-					info.IsUnsubscribing = true;
+				_subscriptions.Remove(subscription.TransactionId);
+				_requests.Remove(subscription.TransactionId);
+				return;
 			}
 
+			info.IsUnsubscribing = true;
 			unsubscribe.TransactionId = TransactionIdGenerator.GetNextId();
 			SendRequest(unsubscribe, subscription, false, actions);
 		}
@@ -679,7 +680,7 @@ public class ConnectorSubscriptionManager(ILogReceiver logReceiver, IdGenerator 
 		{
 			_requests.Clear();
 
-			foreach (var info in _subscriptions.Values.Concat(_keeped).Distinct())
+			foreach (var info in _subscriptions.Values.Where(info => !info.IsUnsubscribing).Concat(_keeped).Distinct())
 			{
 				var newId = TransactionIdGenerator.GetNextId();
 
@@ -724,10 +725,18 @@ public class ConnectorSubscriptionManager(ILogReceiver logReceiver, IdGenerator 
 
 		using (_syncObject.EnterScope())
 		{
-			_keeped.Clear();
-			_keeped.AddRange(_subscriptions.Values);
+			// Only requests cancelled for the disconnect should come back on reconnect.
+			foreach (var info in _subscriptions.Values)
+			{
+				if (info.IsUnsubscribing)
+					continue;
 
-			subscriptions.AddRange(Subscriptions.Where(s => s.State.IsActive()));
+				if (info.Subscription.State.IsActive())
+				{
+					_keeped.Add(info);
+					subscriptions.Add(info.Subscription);
+				}
+			}
 		}
 
 		foreach (var subscription in subscriptions)

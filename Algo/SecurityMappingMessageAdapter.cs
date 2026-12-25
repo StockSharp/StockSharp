@@ -43,6 +43,10 @@ public class SecurityMappingMessageAdapter : MessageAdapterWrapper
 	public ISecurityMappingStorageProvider Provider { get; }
 
 	/// <inheritdoc />
+	public override bool IsSecuritySupported(SecurityId securityId)
+		=> base.IsSecuritySupported(_manager.TryGetAdapterId(securityId) ?? securityId);
+
+	/// <inheritdoc />
 	protected override async ValueTask OnInnerAdapterNewOutMessageAsync(Message message, CancellationToken cancellationToken)
 	{
 		var (processedMessage, forward) = _manager.ProcessOutMessage(message);

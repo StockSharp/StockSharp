@@ -823,6 +823,17 @@ public class RenkoCandleBuilder(IExchangeInfoProvider exchangeInfoProvider) : Ca
 /// <param name="exchangeInfoProvider">The exchange boards provider.</param>
 public class HeikinAshiCandleBuilder(IExchangeInfoProvider exchangeInfoProvider) : CandleBuilder<HeikinAshiCandleMessage>(exchangeInfoProvider)
 {
+	// A builder can serve several subscriptions. The displayed open and extremes are
+	// smoothed, so keep the traded prices for the current period separately.
+	private sealed class RawPrices
+	{
+		public decimal Open;
+		public decimal High;
+		public decimal Low;
+	}
+
+	private readonly ConditionalWeakTable<ICandleBuilderSubscription, RawPrices> _prices = new();
+
 	/// <inheritdoc />
 	protected override HeikinAshiCandleMessage CreateCandle(ICandleBuilderSubscription subscription, ICandleBuilderValueTransform transform)
 	{
@@ -844,6 +855,9 @@ public class HeikinAshiCandleBuilder(IExchangeInfoProvider exchangeInfoProvider)
 			LowTime = openTime,
 			CloseTime = openTime,
 		}, transform);
+
+		var raw = _prices.GetOrCreateValue(subscription);
+		raw.Open = raw.High = raw.Low = transform.Price;
 
 		var currentCandle = subscription.CurrentCandle;
 		if (currentCandle != null)
@@ -867,8 +881,9 @@ public class HeikinAshiCandleBuilder(IExchangeInfoProvider exchangeInfoProvider)
 	{
 		base.UpdateCandle(subscription, candle, transform);
 
-		candle.ClosePrice = (candle.OpenPrice + candle.HighPrice + candle.LowPrice + candle.ClosePrice) / 4M;
-		candle.HighPrice = candle.HighPrice.Max(candle.OpenPrice).Max(candle.ClosePrice);
-		candle.LowPrice = candle.LowPrice.Min(candle.OpenPrice).Min(candle.ClosePrice);
+		var raw = _prices.GetOrCreateValue(subscription);
+		raw.High = raw.High.Max(transform.Price);
+		raw.Low = raw.Low.Min(transform.Price);
+		candle.ClosePrice = (raw.Open + raw.High + raw.Low + transform.Price) / 4M;
 	}
 }

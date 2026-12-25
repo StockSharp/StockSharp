@@ -1138,6 +1138,47 @@ public class CandleBuilderTests : BaseTestClass
 	}
 
 	/// <summary>
+	/// The previous HA bar can move the displayed open beyond the entire raw interval.
+	/// The next close must still average only that interval's actual trades.
+	/// </summary>
+	[TestMethod]
+	public void HeikinAshiCandleBuilder_CloseUsesRawPricesAcrossGaps()
+	{
+		var builder = new HeikinAshiCandleBuilder(new MockExchangeInfoProvider());
+		var subscription = new MockCandleBuilderSubscription
+		{
+			Message = new MarketDataMessage
+			{
+				SecurityId = CreateSecurityId(),
+				DataType2 = DataType.Create<HeikinAshiCandleMessage>(TimeSpan.FromMinutes(1)),
+			}
+		};
+
+		var start = new DateTime(2025, 12, 21, 0, 0, 0).UtcKind();
+		CandleMessage Tick(int seconds, decimal price)
+			=> builder.Process(subscription, new MockTransform { Time = start.AddSeconds(seconds), Price = price, Volume = 1m }).Last();
+
+		Tick(0, 100m);
+		var up = Tick(60, 120m);
+		AreEqual(120m, up.ClosePrice);
+		Tick(70, 130m);
+		Tick(80, 110m);
+		up = Tick(90, 124m);
+		AreEqual(121m, up.ClosePrice);
+		AreEqual(100m, up.OpenPrice);
+		AreEqual(100m, up.LowPrice);
+		AreEqual(130m, up.HighPrice);
+		AreEqual(4m, up.TotalVolume);
+
+		Tick(120, 90m);
+		var down = Tick(130, 80m);
+		AreEqual(110.5m, down.OpenPrice);
+		AreEqual(110.5m, down.HighPrice);
+		AreEqual(80m, down.LowPrice);
+		AreEqual(85m, down.ClosePrice);
+	}
+
+	/// <summary>
 	/// HeikinAshiCandleBuilder: time frame boundaries respected.
 	/// </summary>
 	[TestMethod]
