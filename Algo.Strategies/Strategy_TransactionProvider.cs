@@ -43,28 +43,32 @@ partial class Strategy
 		remove => _txOrderChanged -= value;
 	}
 
+	private event Action<long> _massOrderCanceled;
 	event Action<long> ITransactionProvider.MassOrderCanceled
 	{
-		add { }
-		remove { }
+		add => _massOrderCanceled += value;
+		remove => _massOrderCanceled -= value;
 	}
 
+	private event Action<long, DateTime> _massOrderCanceled2;
 	event Action<long, DateTime> ITransactionProvider.MassOrderCanceled2
 	{
-		add { }
-		remove { }
+		add => _massOrderCanceled2 += value;
+		remove => _massOrderCanceled2 -= value;
 	}
 
+	private event Action<long, Exception> _massOrderCancelFailed;
 	event Action<long, Exception> ITransactionProvider.MassOrderCancelFailed
 	{
-		add { }
-		remove { }
+		add => _massOrderCancelFailed += value;
+		remove => _massOrderCancelFailed -= value;
 	}
 
+	private event Action<long, Exception, DateTime> _massOrderCancelFailed2;
 	event Action<long, Exception, DateTime> ITransactionProvider.MassOrderCancelFailed2
 	{
-		add { }
-		remove { }
+		add => _massOrderCancelFailed2 += value;
+		remove => _massOrderCancelFailed2 -= value;
 	}
 
 	[Obsolete("Use ISubscriptionProvider.PortfolioReceived and ISubscriptionProvider.SubscriptionStopped events.")]
@@ -114,38 +118,78 @@ partial class Strategy
 	/// <param name="transactionId">Order cancellation transaction id.</param>
 	public void CancelActiveOrders(bool? isStopOrder = default, Portfolio portfolio = default, Sides? direction = default, ExchangeBoard board = default, Security security = default, SecurityTypes? securityType = default, long? transactionId = default)
 	{
-		if (ProcessState != ProcessStates.Started)
+		// The transaction identifies this request. Only orders tracked by this strategy may be cancelled.
+		var requestId = transactionId ?? _connector?.TransactionIdGenerator?.GetNextId();
+
+		void Report(DateTime time, Exception error)
 		{
-			LogInfo(LocalizedStrings.WaitingCancellingAllOrders);
+			if (requestId is not long id)
+				return;
+
+			if (error is null)
+			{
+				_massOrderCanceled2?.Invoke(id, time);
+				_massOrderCanceled?.Invoke(id);
+			}
+			else
+			{
+				_massOrderCancelFailed2?.Invoke(id, error, time);
+				_massOrderCancelFailed?.Invoke(id, error);
+			}
+		}
+
+		if (ProcessState != ProcessStates.Started || TradingMode == StrategyTradingModes.Disabled)
+		{
+			var reason = ProcessState != ProcessStates.Started
+				? LocalizedStrings.StrategyInStateCannotCancelOrder.Put(ProcessState)
+				: LocalizedStrings.TradingDisabled;
+			LogWarning(reason);
+			Report(CurrentTime, new InvalidOperationException(reason));
 			return;
 		}
 
 		LogInfo(LocalizedStrings.CancelAll);
 
-		foreach (var order in Orders.Where(o => o.State == OrderStates.Active))
+		// Take the snapshot before dispatch: a connector can acknowledge a cancellation inline.
+		var orders = Orders.Where(order =>
+			order.State == OrderStates.Active &&
+			(isStopOrder is null || isStopOrder == (order.Type == OrderTypes.Conditional)) &&
+			(portfolio is null || order.Portfolio == portfolio) &&
+			(direction is null || order.Side == direction) &&
+			(board is null || order.Security?.Board == board) &&
+			(security is null || order.Security == security) &&
+			(securityType is null || order.Security?.Type == securityType)).ToArray();
+
+		var pending = orders.Length;
+		if (pending == 0)
 		{
-			if (isStopOrder is not null && isStopOrder != (order.Type == OrderTypes.Conditional))
+			Report(CurrentTime, null);
+			return;
+		}
+
+		Exception firstError = null;
+		void Replied(DateTime time, Exception error)
+		{
+			if (error != null)
+				Interlocked.CompareExchange(ref firstError, error, null);
+
+			if (Interlocked.Decrement(ref pending) == 0)
+				Report(time, firstError);
+		}
+
+		foreach (var order in orders)
+		{
+			if (!OrderProcessor.TryMarkCanceled(order, Replied))
 				continue;
 
-			if (portfolio is not null && order.Portfolio != portfolio)
-				continue;
-
-			if (direction is not null && order.Side != direction)
-				continue;
-
-			if (board is not null && order.Security?.Board != board)
-				continue;
-
-			if (security is not null && order.Security != security)
-				continue;
-
-			if (securityType is not null && order.Security?.Type != securityType)
-				continue;
-
-			if (transactionId is not null && order.TransactionId != transactionId)
-				continue;
-
-			CancelOrder(order);
+			try
+			{
+				CancelOrderHandler(order);
+			}
+			catch (Exception error)
+			{
+				OrderProcessor.CompleteCancellation(order, CurrentTime, error);
+			}
 		}
 	}
 

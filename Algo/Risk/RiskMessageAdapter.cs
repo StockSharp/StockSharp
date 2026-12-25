@@ -8,7 +8,6 @@ public class RiskMessageAdapter : MessageAdapterWrapper
 	private readonly IRiskManager _riskManager;
 	private readonly Lock _sync = new();
 	private readonly Dictionary<IRiskRule, RiskSubject> _blockingRules = [];
-	private bool _isTradingBlocked;
 
 	private readonly record struct RiskSubject(MessageTypes Type, SecurityId? SecurityId, string PortfolioName, bool MatchOrderFamily)
 	{
@@ -59,49 +58,28 @@ public class RiskMessageAdapter : MessageAdapterWrapper
 	/// <inheritdoc />
 	protected override async ValueTask OnSendInMessageAsync(Message message, CancellationToken cancellationToken)
 	{
-		var (extra, wasTradingBlocked, isTradingBlocked) = await ProcessRiskAsync(message, cancellationToken);
+		var (extra, isTradingBlocked) = await ProcessRiskAsync(message, cancellationToken);
 
 		// Every triggered action is independent of whether the original order is accepted. In particular,
 		// a ClosePositions command must not be lost when an existing StopTrading block rejects the order.
 		if (extra is not null)
 			await base.OnSendInMessageAsync(extra, cancellationToken);
 
-		// A rule that was already blocking gets to inspect its next applicable order before the order is
-		// refused. This lets a message-scoped limit (for example order volume) release its own block while
-		// preserving the historical behavior in which the order that first triggers StopTrading is sent.
-		if (wasTradingBlocked && isTradingBlocked)
+		// Check the state after processing this request. A breach must stop the triggering
+		// order itself, and a safe request may have cleared the last applicable block.
+		if (isTradingBlocked && message.Type is MessageTypes.OrderRegister or MessageTypes.OrderReplace)
 		{
-			switch (message.Type)
+			var order = (OrderRegisterMessage)message;
+			await RaiseNewOutMessageAsync(new ExecutionMessage
 			{
-				case MessageTypes.OrderRegister:
-				{
-					var regMsg = (OrderRegisterMessage)message;
-					await RaiseNewOutMessageAsync(new ExecutionMessage
-					{
-						OriginalTransactionId = regMsg.TransactionId,
-						DataTypeEx = DataType.Transactions,
-						ServerTime = DateTime.UtcNow,
-						HasOrderInfo = true,
-						OrderState = OrderStates.Failed,
-						Error = new InvalidOperationException(LocalizedStrings.TradingDisabled)
-					}, cancellationToken);
-					return;
-				}
-				case MessageTypes.OrderReplace:
-				{
-					var replaceMsg = (OrderReplaceMessage)message;
-					await RaiseNewOutMessageAsync(new ExecutionMessage
-					{
-						OriginalTransactionId = replaceMsg.TransactionId,
-						DataTypeEx = DataType.Transactions,
-						ServerTime = DateTime.UtcNow,
-						HasOrderInfo = true,
-						OrderState = OrderStates.Failed,
-						Error = new InvalidOperationException(LocalizedStrings.TradingDisabled)
-					}, cancellationToken);
-					return;
-				}
-			}
+				OriginalTransactionId = order.TransactionId,
+				DataTypeEx = DataType.Transactions,
+				ServerTime = DateTime.UtcNow,
+				HasOrderInfo = true,
+				OrderState = OrderStates.Failed,
+				Error = new InvalidOperationException(LocalizedStrings.TradingDisabled)
+			}, cancellationToken);
+			return;
 		}
 
 		await base.OnSendInMessageAsync(message, cancellationToken);
@@ -110,7 +88,7 @@ public class RiskMessageAdapter : MessageAdapterWrapper
 	/// <inheritdoc />
 	protected override async ValueTask OnInnerAdapterNewOutMessageAsync(Message message, CancellationToken cancellationToken)
 	{
-		var (extra, _, _) = await ProcessRiskAsync(message, cancellationToken);
+		var (extra, _) = await ProcessRiskAsync(message, cancellationToken);
 		if (extra is not null)
 		{
 			extra.LoopBack(this);
@@ -120,16 +98,15 @@ public class RiskMessageAdapter : MessageAdapterWrapper
 		await base.OnInnerAdapterNewOutMessageAsync(message, cancellationToken);
 	}
 
-	private async ValueTask<(Message extra, bool wasTradingBlocked, bool isTradingBlocked)> ProcessRiskAsync(Message message, CancellationToken cancellationToken)
+	private async ValueTask<(Message extra, bool isTradingBlocked)> ProcessRiskAsync(Message message, CancellationToken cancellationToken)
 	{
 		Message retVal = null;
 		List<Message> extraOut = null;
-		bool wasTradingBlocked;
 		bool isTradingBlocked;
 
 		using (_sync.EnterScope())
 		{
-			wasTradingBlocked = _isTradingBlocked;
+			var wasTradingBlocked = _blockingRules.Count > 0;
 
 			var triggeredRules = _riskManager.ProcessRules(message).ToArray();
 			var triggeredSet = triggeredRules.ToHashSet();
@@ -174,8 +151,7 @@ public class RiskMessageAdapter : MessageAdapterWrapper
 					_blockingRules.Remove(rule);
 			}
 
-			_isTradingBlocked = _blockingRules.Count > 0;
-			isTradingBlocked = _isTradingBlocked;
+			isTradingBlocked = _blockingRules.Count > 0;
 
 			if (wasTradingBlocked && !isTradingBlocked)
 				LogInfo("Trading unblocked - risk limits no longer exceeded.");
@@ -187,7 +163,7 @@ public class RiskMessageAdapter : MessageAdapterWrapper
 				await RaiseNewOutMessageAsync(extra, cancellationToken);
 		}
 
-		return (retVal, wasTradingBlocked, isTradingBlocked);
+		return (retVal, isTradingBlocked);
 	}
 
 	/// <summary>

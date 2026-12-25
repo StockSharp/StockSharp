@@ -2188,6 +2188,7 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 		OrderCancelFailed?.Invoke(fail);
 #pragma warning restore CS0618
 		StatisticManager.AddFailedOrderCancel(fail);
+		OrderProcessor.CompleteCancellation(order, fail.ServerTime, fail.Error ?? new InvalidOperationException(LocalizedStrings.ErrorCancelling));
 	}
 
 	private void OnConnectorOrderEdited(long transactionId, Order order)

@@ -17,7 +17,7 @@ public class OrderMassCancelDiagramElement : OrderBaseDiagramElement
 
 	private readonly DiagramSocket _resultSocket;
 
-	private long? _transactionId;
+	private readonly SynchronizedSet<long> _requests = [];
 
 	/// <inheritdoc />
 	public override Guid TypeId { get; } = "5FC4B091-50F2-43A2-B17B-D5786807D674".To<Guid>();
@@ -56,7 +56,7 @@ public class OrderMassCancelDiagramElement : OrderBaseDiagramElement
 	{
 		base.OnReseted();
 
-		_transactionId = default;
+		_requests.Clear();
 	}
 
 	/// <inheritdoc />
@@ -78,6 +78,7 @@ public class OrderMassCancelDiagramElement : OrderBaseDiagramElement
 		provider.MassOrderCanceled2 -= OnMassOrderCanceled;
 		provider.MassOrderCancelFailed2 -= OnMassOrderCancelFailed;
 
+		_requests.Clear();
 		base.OnStop();
 	}
 
@@ -99,11 +100,17 @@ public class OrderMassCancelDiagramElement : OrderBaseDiagramElement
 
 		var provider = (ITransactionProvider)Strategy;
 
-		provider.CancelOrders(
-			portfolio: portfolio,
-			direction: Direction,
-			security: security,
-			transactionId: (_transactionId = provider.TransactionIdGenerator.GetNextId()));
+		var id = provider.TransactionIdGenerator.GetNextId();
+		_requests.Add(id);
+		try
+		{
+			provider.CancelOrders(portfolio: portfolio, direction: Direction, security: security, transactionId: id);
+		}
+		catch
+		{
+			_requests.Remove(id);
+			throw;
+		}
 	}
 
 	private void OnMassOrderCancelFailed(long transactionId, Exception error, DateTime time)
@@ -118,11 +125,10 @@ public class OrderMassCancelDiagramElement : OrderBaseDiagramElement
 
 	private void RaiseOutput(long transactionId, bool result, DateTime time)
 	{
-		if (transactionId != _transactionId)
+		if (!_requests.Remove(transactionId))
 			return;
 
 		RaiseProcessOutput(_resultSocket, time, result);
-		_transactionId = null;
 
 		Strategy.Flush(time);
 	}

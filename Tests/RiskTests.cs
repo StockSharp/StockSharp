@@ -1627,6 +1627,65 @@ public class RiskTests : BaseTestClass
 	}
 
 	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task AdapterRejectsTheTriggeringOrderAndAllowsCancellation(bool replace)
+	{
+		var inner = new TestInnerAdapter();
+		var manager = new RiskManager();
+		manager.Rules.Add(new RiskOrderVolumeRule { Volume = 2m, Action = RiskActions.StopTrading });
+		var adapter = new RiskMessageAdapter(inner, manager);
+		var replies = new List<Message>();
+		adapter.NewOutMessageAsync += (message, _) => { replies.Add(message); return default; };
+
+		var security = Helper.CreateSecurityId();
+
+		async Task CheckOrder(long id, decimal volume, bool rejected)
+		{
+			OrderRegisterMessage request = replace ? new OrderReplaceMessage { OldOrderId = 42 } : new OrderRegisterMessage();
+			request.TransactionId = id;
+			request.SecurityId = security;
+			request.PortfolioName = _pfName;
+			request.Side = Sides.Buy;
+			request.Price = 100m;
+			request.Volume = volume;
+
+			await adapter.SendInMessageAsync(request, CancellationToken);
+
+			inner.ReceivedMessages.OfType<OrderRegisterMessage>()
+				.Count(m => m.TransactionId == id).AssertEqual(rejected ? 0 : 1);
+
+			var responses = replies.OfType<ExecutionMessage>().Where(m => m.OriginalTransactionId == id).ToArray();
+			responses.Length.AssertEqual(rejected ? 1 : 0);
+
+			if (rejected)
+			{
+				var response = responses.Single();
+				response.DataTypeEx.AssertEqual(DataType.Transactions);
+				response.OrderState.AssertEqual(OrderStates.Failed);
+				response.Error.AssertNotNull();
+			}
+		}
+
+		await CheckOrder(1, 1.99m, false);
+		await CheckOrder(2, 2m, true);
+		await CheckOrder(3, 2.01m, true);
+
+		await adapter.SendInMessageAsync(new OrderCancelMessage
+		{
+			TransactionId = 4,
+			OrderId = 42,
+			SecurityId = security,
+			PortfolioName = _pfName,
+		}, CancellationToken);
+
+		inner.ReceivedMessages.OfType<OrderCancelMessage>().Single().TransactionId.AssertEqual(4L);
+
+		await CheckOrder(5, 1.99m, false);
+		await CheckOrder(6, 2.01m, true);
+	}
+
+	[TestMethod]
 	public async Task AdapterOrderVolumeBlockCanBeLiftedByASafeOrder()
 	{
 		var token = CancellationToken;

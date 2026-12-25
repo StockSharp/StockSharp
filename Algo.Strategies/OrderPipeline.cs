@@ -19,6 +19,7 @@ public class OrderPipeline(IStatisticManager stats) : IEnumerable<Order>
 	private class OrderInfo
 	{
 		public bool IsCanceled { get; set; }
+		public Action<DateTime, Exception> CancelReply { get; set; }
 		public decimal ReceivedVolume { get; set; }
 		public OrderStates PrevState { get; set; } = OrderStates.None;
 	}
@@ -112,6 +113,9 @@ public class OrderPipeline(IStatisticManager stats) : IEnumerable<Order>
 			_stats.AddChangedOrder(order);
 			Changed?.Invoke(order);
 		}
+
+		if (info?.CancelReply != null && order.State.IsFinal())
+			CompleteCancellation(order, order.CancelledTime ?? order.ServerTime, GetCancellationError(order));
 	}
 
 	/// <summary>
@@ -154,18 +158,49 @@ public class OrderPipeline(IStatisticManager stats) : IEnumerable<Order>
 	/// <param name="order">The order to mark.</param>
 	/// <returns><see langword="true"/> if the order was newly marked canceled.</returns>
 	public bool TryMarkCanceled(Order order)
+		=> TryMarkCanceled(order, null);
+
+	internal bool TryMarkCanceled(Order order, Action<DateTime, Exception> reply)
 	{
-		if (order is null)
-			throw new ArgumentNullException(nameof(order));
+		ArgumentNullException.ThrowIfNull(order);
 
 		using (_ordersInfo.EnterScope())
 		{
-			if (!_ordersInfo.TryGetValue(order, out var info) || info.IsCanceled)
-				return false;
+			if (_ordersInfo.TryGetValue(order, out var info) && (reply is null || order.State == OrderStates.Active))
+			{
+				// A second batch shares an in-flight cancellation, including its eventual failure.
+				info.CancelReply += reply;
+				if (info.IsCanceled)
+					return false;
 
-			info.IsCanceled = true;
-			return true;
+				info.IsCanceled = true;
+				return true;
+			}
 		}
+
+		// The order may have finished between taking the batch snapshot and dispatching its cancellation.
+		reply?.Invoke(order.CancelledTime ?? order.ServerTime, GetCancellationError(order));
+		return false;
+	}
+
+	private static Exception GetCancellationError(Order order)
+		=> order.IsCanceled() ? null : new InvalidOperationException(LocalizedStrings.ErrorCancelling);
+
+	internal void CompleteCancellation(Order order, DateTime time, Exception error)
+	{
+		Action<DateTime, Exception> reply;
+		using (_ordersInfo.EnterScope())
+		{
+			if (!_ordersInfo.TryGetValue(order, out var info))
+				return;
+
+			reply = info.CancelReply;
+			info.CancelReply = null;
+			if (error != null)
+				info.IsCanceled = false;
+		}
+
+		reply?.Invoke(time, error);
 	}
 
 	/// <summary>

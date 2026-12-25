@@ -995,6 +995,137 @@ public class DiagramStrategyRoundTripTests : BaseTestClass
 	[TestMethod]
 	[DataRow(false)]
 	[DataRow(true)]
+	public async Task GroupCancellationConfirmsTheFilteredOrdersOnlyAfterTheirReplies(bool reject)
+	{
+		var trigger = new SourceDiagramElement();
+		var security = new SourceDiagramElement(DiagramSocketType.Security);
+		var result = new RecordingDiagramElement();
+		var run = await StartOrderGraphAsync(Sides.Buy, false, _ => { }, (graph, _) =>
+		{
+			var cancel = graph.Add(new OrderMassCancelDiagramElement { OnlineOnly = false, Direction = Sides.Buy });
+			graph.Link(graph.Add(trigger), SocketId(StaticSocketIds.Output), cancel, SocketId(StaticSocketIds.Trigger));
+			graph.Link(graph.Add(security), SocketId(StaticSocketIds.Output), cancel, SocketId(StaticSocketIds.Security));
+			graph.Link(cancel, SocketId(StaticSocketIds.Output), graph.Add(result), SocketId(StaticSocketIds.Input));
+		});
+
+		var connector = Mock.Get(run.Strategy.Connector);
+		var sent = new List<Order>();
+		connector.Setup(c => c.CancelOrder(It.IsAny<Order>())).Callback<Order>(sent.Add);
+		var orders = new List<Order>();
+		for (var i = 0; i < 4; i++)
+		{
+			Emit(run, 1m, 300m - i, _time.AddSeconds(i));
+			var order = run.Submitted[i];
+			order.ServerTime = _time.AddSeconds(i);
+			if (i == 2)
+				order.Side = Sides.Sell;
+			if (i == 3)
+				order.Security = Helper.CreateSecurity();
+
+			Activate(run, order);
+			orders.Add(order);
+		}
+
+		security.Emit(_time.AddSeconds(4), run.Strategy.Security);
+		trigger.Emit(_time.AddSeconds(4), true);
+		CollectionAssert.AreEquivalent(orders.Take(2).ToArray(), sent);
+		AreEqual(0, result.Received.Count);
+
+		void Confirm(Order order, int seconds)
+		{
+			order.ServerTime = _time.AddSeconds(seconds);
+			order.State = OrderStates.Done;
+			run.Strategy.OnConnectorOrderReceived(run.Orders, order);
+		}
+
+		Confirm(sent[1], 5);
+		Confirm(sent[1], 5);
+		AreEqual(0, result.Received.Count);
+
+		if (reject)
+		{
+			var fail = new OrderFail { Order = sent[0], Error = new InvalidOperationException("Cancellation rejected"), ServerTime = _time.AddSeconds(6) };
+			connector.Raise(c => c.OrderCancelFailed += null, fail);
+		}
+		else
+			Confirm(sent[0], 6);
+
+		AreEqual(!reject, (bool)result.Received.Single().Value);
+		AreEqual(_time.AddSeconds(6), result.Received.Single().Time);
+		AreEqual(OrderStates.Active, orders[2].State);
+		AreEqual(OrderStates.Active, orders[3].State);
+
+		if (reject)
+		{
+			security.Emit(_time.AddSeconds(7), run.Strategy.Security);
+			trigger.Emit(_time.AddSeconds(7), true);
+			AreEqual(3, sent.Count);
+			AreSame(sent[0], sent[2]);
+			Confirm(sent[2], 8);
+			AreEqual(true, (bool)result.Received[1].Value);
+		}
+	}
+
+	[TestMethod]
+	public async Task RepeatedGroupSignalsShareOneCancellationAndKeepBothResults()
+	{
+		var trigger = new SourceDiagramElement();
+		var results = new RecordingDiagramElement();
+		var run = await StartOrderGraphAsync(Sides.Buy, false, _ => { }, (graph, _) =>
+		{
+			var cancel = graph.Add(new OrderMassCancelDiagramElement { OnlineOnly = false });
+			graph.Link(graph.Add(trigger), SocketId(StaticSocketIds.Output), cancel, SocketId(StaticSocketIds.Trigger));
+			graph.Link(cancel, SocketId(StaticSocketIds.Output), graph.Add(results), SocketId(StaticSocketIds.Input));
+		});
+
+		var order = Fire(run, 1m, 300m);
+		Activate(run, order);
+		trigger.Emit(_time.AddSeconds(1), true);
+		trigger.Emit(_time.AddSeconds(2), true);
+		Mock.Get(run.Strategy.Connector).Verify(c => c.CancelOrder(order), Times.Once);
+		AreEqual(0, results.Received.Count);
+
+		order.State = OrderStates.Done;
+		order.ServerTime = _time.AddSeconds(3);
+		run.Strategy.OnConnectorOrderReceived(run.Orders, order);
+		AreEqual(2, results.Received.Count);
+		IsTrue(results.Received.All(v => (bool)v.Value));
+	}
+
+	[TestMethod]
+	public async Task GroupCancellationUsesTheRequestIdAndHandlesInlineAndEmptyResults()
+	{
+		var run = await StartOrderGraphAsync(Sides.Buy, false, _ => { });
+		var provider = (ITransactionProvider)run.Strategy;
+		var results = new List<long>();
+		var failed = new List<long>();
+		provider.MassOrderCanceled2 += (id, _) => results.Add(id);
+		provider.MassOrderCancelFailed2 += (id, _, _) => failed.Add(id);
+		var connector = Mock.Get(run.Strategy.Connector);
+		var order = Fire(run, 1m, 300m);
+		Activate(run, order);
+		connector.Setup(c => c.CancelOrder(order)).Callback(() =>
+		{
+			order.State = OrderStates.Done;
+			run.Strategy.OnConnectorOrderReceived(run.Orders, order);
+		});
+
+		provider.CancelOrders(direction: Sides.Sell, transactionId: 81);
+		CollectionAssert.AreEqual(new long[] { 81 }, results);
+		AreEqual(OrderStates.Active, order.State);
+		run.Strategy.TradingMode = StrategyTradingModes.Disabled;
+		provider.CancelOrders(transactionId: 82);
+		CollectionAssert.AreEqual(new long[] { 82 }, failed);
+		AreEqual(OrderStates.Active, order.State);
+		run.Strategy.TradingMode = StrategyTradingModes.Full;
+		provider.CancelOrders(transactionId: 83);
+		CollectionAssert.AreEqual(new long[] { 81, 83 }, results);
+		connector.Verify(c => c.CancelOrder(order), Times.Once);
+	}
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
 	public async Task UnwiredOrderOutputsReportToTheDebuggerWithoutProducingAnotherClockEvent(bool reject)
 	{
 		var clock = new RecordingDiagramElement();
