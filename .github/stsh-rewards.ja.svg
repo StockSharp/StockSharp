@@ -1,33 +1,51 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="840" height="136" viewBox="0 0 840 136" role="img" aria-labelledby="title">
   <title id="title">バグ修正で100 STSH、機能改善で500 STSH、新規コネクタの追加で1,000 STSH</title>
   <defs>
-    <linearGradient id="ink" x2="100%" y2="100%">
-      <stop stop-color="#292f3a"/>
-      <stop offset="1" stop-color="#141820"/>
+    <linearGradient id="blue" x1="0%" y1="100%" x2="95%" y2="0%">
+      <stop stop-color="#1433ba"/>
+      <stop offset=".62" stop-color="#0962ec"/>
+      <stop offset="1" stop-color="#18b6ff"/>
     </linearGradient>
-    <linearGradient id="red" x2="100%" y2="100%">
-      <stop stop-color="#eb342e"/>
-      <stop offset="1" stop-color="#b30920"/>
+    <linearGradient id="violet" x1="0%" y1="100%" x2="95%" y2="0%">
+      <stop stop-color="#5512b4"/>
+      <stop offset=".62" stop-color="#9a28e8"/>
+      <stop offset="1" stop-color="#ee44c8"/>
+    </linearGradient>
+    <linearGradient id="red" x1="0%" y1="100%" x2="95%" y2="0%">
+      <stop stop-color="#b60832"/>
+      <stop offset=".62" stop-color="#ec2632"/>
+      <stop offset="1" stop-color="#ff8119"/>
     </linearGradient>
   </defs>
-  <rect width="272" height="136" rx="14" fill="url(#ink)"/>
-  <rect x="284" width="272" height="136" rx="14" fill="url(#ink)"/>
+  <rect width="272" height="136" rx="14" fill="url(#blue)"/>
+  <rect x="284" width="272" height="136" rx="14" fill="url(#violet)"/>
   <rect x="568" width="272" height="136" rx="14" fill="url(#red)"/>
-  <g fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" opacity=".22">
-    <path d="M225 33a11 11 0 0 1 22 0v9a11 11 0 0 1-22 0zM225 34h22m-11 0v18m-6-29-4-6m16 6 4-6m-21 15-7-5m7 11h-8m8 6-7 6m29-18 7-5m-7 11h8m-8 6 7 6"/>
-    <path d="m499 47 15-15 9 9 18-18m-14 0h14v14"/>
-    <path d="m800 21 7-7m3 17 7-7m-22-8 20 20m-18-18-6 6a11.3 11.3 0 0 0 16 16l6-6m-22 6-7 7"/>
+  <g transform="translate(230 45) rotate(24)">
+    <path d="M-15-6l-9-5m9 13h-10m11 10-7 6M15-6l9-5M15 2h10M14 12l7 6M-5-14l-6-10M5-14l6-10" fill="none" stroke="#151b46" stroke-width="4" stroke-linecap="round"/>
+    <circle cy="-12" r="10" fill="#151b46"/>
+    <circle cy="3" r="19" fill="#ff493f"/>
+    <path d="M0-16v38M-8-4h.1M8-4h.1M-10 8h.1M10 8h.1" stroke="#151b46" stroke-width="6" stroke-linecap="round"/>
   </g>
+  <path d="M517 16h21l-18 22h17l-39 37 10-26h-17z" fill="#ffad00"/>
+  <path d="M517 16h21l-28 29h-15zM510 45l27-7-39 37z" fill="#ffeb50"/>
+  <g transform="translate(804 12) scale(.94)">
+    <path d="M-14 5h-10q0 17 17 17M14 5h10q0 17-17 17" fill="none" stroke="#ffe05a" stroke-width="4"/>
+    <path d="M-16 0h32q0 24-13 27v7l8 3v3h-22v-3l8-3v-7Q-16 24-16 0" fill="#ffca24"/>
+    <path d="M-15 2h16v23Q-13 25-15 2" fill="#ffea64"/>
+    <path d="M0 5l2 5 6 .5-4.5 4 1.5 5.5-5-3-5 3 1.5-5.5-4.5-4 6-.5z" fill="#f58903"/>
+    <rect x="-12" y="39" width="24" height="6" rx="2" fill="#562144"/>
+  </g>
+  <path fill="#fff5a8" d="M201 14l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM488 16l2 7 7 2-7 2-2 7-2-7-7-2 7-2zM537 55l2 5 5 2-5 2-2 5-2-5-5-2 5-2zM762 18l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/>
   <g fill="#fff" font-family="Arial, Helvetica, Liberation Sans, sans-serif">
-    <g font-size="54" font-weight="700">
+    <g font-size="52" font-weight="700">
       <text x="24" y="70">100</text>
       <text x="308" y="70">500</text>
       <text x="592" y="70">1,000</text>
     </g>
-    <g font-size="23" font-weight="700" fill="#ff9286" letter-spacing="1">
-      <text x="126" y="70">STSH</text>
-      <text x="410" y="70">STSH</text>
-      <text x="739" y="70" fill="#fff">STSH</text>
+    <g font-size="21" font-weight="700" letter-spacing="1">
+      <text x="122" y="70">STSH</text>
+      <text x="406" y="70">STSH</text>
+      <text x="731" y="70">STSH</text>
     </g>
     <g font-size="27" font-family="Yu Gothic, Hiragino Sans, Noto Sans CJK JP, sans-serif">
       <text x="25" y="111">バグ修正</text>

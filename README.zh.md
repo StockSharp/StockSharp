@@ -6,11 +6,11 @@
 
 ## <a href="https://doc.stocksharp.com/zh" style="margin-right:15px;"><img src="https://raw.githubusercontent.com/twitter/twemoji/master/assets/svg/1f4d6.svg" alt="Docs" height="40"/> 文档</a> <a href="https://stocksharp.com/zh/products/download/" style="margin-right:15px;"><img src="https://raw.githubusercontent.com/twitter/twemoji/master/assets/svg/1f4be.svg" alt="Download" height="40"/> 下载</a> <a href="https://stocksharp.com/zh/chat/" style="margin-right:15px;"><img src="https://raw.githubusercontent.com/twitter/twemoji/master/assets/svg/1f4ac.svg" alt="Chat" height="40"/> 聊天</a> <a href="https://www.youtube.com/@stocksharp_china"><img src="https://raw.githubusercontent.com/edent/SuperTinyIcons/master/images/svg/youtube.svg" alt="YouTube" height="40"/> YouTube</a>
 
-## 为 StockSharp 贡献代码，赚取 STSH
+## 🔥 为 StockSharp 贡献代码，赚取 STSH 💰
 
 [![修复错误可获 100 STSH，改进功能可获 500 STSH，新增连接器可获 1,000 STSH](.github/stsh-rewards.zh.svg)](CONTRIBUTING.md#stsh-rewards)
 
-**[如何领取奖励 →](CONTRIBUTING.md#stsh-rewards)** · [了解 StockSharp Coin](https://stocksharp.com/zh/stsh/) · [贡献连接器](https://github.com/StockSharp/Connectors/blob/main/CONTRIBUTING.md)
+**[🎁 如何领取奖励 →](CONTRIBUTING.md#stsh-rewards)** · [💎 了解 StockSharp Coin](https://stocksharp.com/zh/stsh/) · [🚀 贡献连接器](https://github.com/StockSharp/Connectors/blob/main/CONTRIBUTING.md)
 
 ## 介绍 ##
 

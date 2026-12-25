@@ -6,11 +6,11 @@
 
 ## <a href="https://doc.stocksharp.com/ja" style="margin-right:15px;"><img src="https://raw.githubusercontent.com/twitter/twemoji/master/assets/svg/1f4d6.svg" alt="Docs" height="40"/> ドキュメント</a> <a href="https://stocksharp.com/ja/products/download/" style="margin-right:15px;"><img src="https://raw.githubusercontent.com/twitter/twemoji/master/assets/svg/1f4be.svg" alt="Download" height="40"/> ダウンロード</a> <a href="https://stocksharp.com/ja/chat/" style="margin-right:15px;"><img src="https://raw.githubusercontent.com/twitter/twemoji/master/assets/svg/1f4ac.svg" alt="Chat" height="40"/> チャット</a> <a href="https://www.youtube.com/@stocksharp"><img src="https://raw.githubusercontent.com/edent/SuperTinyIcons/master/images/svg/youtube.svg" alt="YouTube" height="40"/> YouTube</a>
 
-## StockSharp にコードを提供して STSH を獲得
+## 🔥 StockSharp にコードを提供して STSH を獲得 💰
 
 [![バグ修正で100 STSH、機能改善で500 STSH、新規コネクタの追加で1,000 STSH](.github/stsh-rewards.ja.svg)](CONTRIBUTING.md#stsh-rewards)
 
-**[報酬の受け取り方 →](CONTRIBUTING.md#stsh-rewards)** · [StockSharp Coin とは](https://stocksharp.com/ja/stsh/) · [コネクタを追加する](https://github.com/StockSharp/Connectors/blob/main/CONTRIBUTING.md)
+**[🎁 報酬の受け取り方 →](CONTRIBUTING.md#stsh-rewards)** · [💎 StockSharp Coin とは](https://stocksharp.com/ja/stsh/) · [🚀 コネクタを追加する](https://github.com/StockSharp/Connectors/blob/main/CONTRIBUTING.md)
 
 ## はじめに ##
 
