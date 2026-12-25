@@ -278,15 +278,11 @@ public class PositionModifyElement : OrderRegisterBaseDiagramElement
 				})
 				.Apply(strategy);
 
-			if (_parent._isTradeSocket)
+			if (_parent._tradeSocket.IsObserved)
 			{
 				order
 					.WhenNewTrade(strategy)
-					.Do(trade =>
-					{
-						_parent.RaiseProcessOutput(_parent._tradeSocket, trade.Trade.ServerTime, trade);
-						strategy.Flush(trade.Trade);
-					})
+					.Do(trade => _parent.RaiseOptionalOutput(_parent._tradeSocket, trade.Trade.ServerTime, trade))
 					.Apply(strategy);
 			}
 
@@ -313,8 +309,6 @@ public class PositionModifyElement : OrderRegisterBaseDiagramElement
 	private readonly DiagramSocket _remainVolumeSocket;
 	private readonly DiagramSocket _orderSocket;
 	private readonly DiagramSocket _tradeSocket;
-
-	private bool _isTradeSocket;
 
 	private decimal? _lastPrice;
 	private decimal? _lastVolume;
@@ -414,7 +408,11 @@ public class PositionModifyElement : OrderRegisterBaseDiagramElement
 		_algorithm = AddParam(nameof(Algorithm), PositionModifyAlgorithms.MarketOrder)
 			.SetBasic(true)
 			.SetDisplay(LocalizedStrings.Position, LocalizedStrings.Algo, LocalizedStrings.PosModifyAlgo, 53)
-			.SetOnValueChangedHandler(_ => UpdateLastSockets());
+			.SetOnValueChangedHandler(_ =>
+			{
+				UpdateLastSockets();
+				UpdateExecutionSettings();
+			});
 
 		_volumePart = AddParam(nameof(VolumePart), new Unit(1, UnitTypes.Percent))
 			.SetBasic(true)
@@ -434,13 +432,21 @@ public class PositionModifyElement : OrderRegisterBaseDiagramElement
 				if (newValue <= TimeSpan.Zero)
 					throw new ArgumentOutOfRangeException(nameof(newValue), newValue, LocalizedStrings.IntervalMustBePositive);
 			});
+
+		UpdateExecutionSettings();
+	}
+
+	private void UpdateExecutionSettings()
+	{
+		_volumePart.SetNonBrowsable(Algorithm == PositionModifyAlgorithms.MarketOrder);
+		_timeInterval.SetNonBrowsable(Algorithm != PositionModifyAlgorithms.TWAP);
+		RaisePropertiesChanged();
 	}
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		_currAlgo = default;
-		_isTradeSocket = default;
 		_lastPrice = default;
 		_lastVolume = default;
 
@@ -471,8 +477,6 @@ public class PositionModifyElement : OrderRegisterBaseDiagramElement
 
 		if (NeedVolume && _volumeSocket?.IsConnected != true)
 			throw new InvalidOperationException(LocalizedStrings.OrderVolumeNotSpecified);
-
-		_isTradeSocket = _tradeSocket.IsConnected;
 
 		base.OnPrepare();
 	}

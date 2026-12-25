@@ -15,7 +15,7 @@ using SmartFormat.Core.Parsing;
 [Doc("topics/designer/strategies/using_visual_designer/elements/notifying/string_format.html")]
 public sealed class StringFormatDiagramElement : DiagramElement
 {
-	private static readonly SmartFormatter _formatter = StringHelper.CreateSmartFormatterEx();
+	private static readonly SmartFormatter _formatter = CompositionHelper.CreateDiagramFormatter();
 
 	/// <inheritdoc />
 	public override Guid TypeId { get; } = "96387CFD-3180-4575-9C00-DF214B503D41".To<Guid>();

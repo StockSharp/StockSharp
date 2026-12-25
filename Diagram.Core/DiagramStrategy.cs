@@ -5,7 +5,7 @@ namespace StockSharp.Diagram;
 /// </summary>
 public class DiagramStrategy : Strategy, INotifyPropertiesChanged
 {
-	private readonly List<IDiagramElementParam> _customParameters = [];
+	private readonly List<(IDiagramElementParam Parameter, bool IgnoreOnSave)> _customParameters = [];
 	private readonly HashSet<IStrategyParam> _diagramParam = [];
 
 	private CompositionDiagramElement _composition;
@@ -354,35 +354,31 @@ public class DiagramStrategy : Strategy, INotifyPropertiesChanged
 
 	private void TrySetParameters(CompositionDiagramElement composition)
 	{
-		if (composition is null)
-			throw new ArgumentNullException(nameof(composition));
+		ArgumentNullException.ThrowIfNull(composition);
 
-		composition
-			.Parameters
-			.ForEach(p =>
-			{
-				if (p.Type == typeof(Security) && p.Value == null)
-				{
-					var security = GetSecurity();
+		// Assigning a value can rebuild the list of exposed parameters.
+		var inputs = composition.Parameters
+			.Where(p => p.Type == typeof(Security) || p.Type == typeof(Portfolio))
+			.ToArray();
 
-					_customParameters.Add(p);
-					p.SetValueWithIgnoreOnSave(security);
-				}
-				else if (p.Type == typeof(Portfolio) && p.Value == null)
-				{
-					var portfolio = GetPortfolio();
+		foreach (var p in inputs)
+		{
+			if (p.Value is not null)
+				continue;
 
-					_customParameters.Add(p);
-					p.SetValueWithIgnoreOnSave(portfolio);
-				}
-			});
+			object value = p.Type == typeof(Security) ? GetSecurity() : GetPortfolio();
+			_customParameters.Add((p, p.IgnoreOnSave));
+			p.SetValueWithIgnoreOnSave(value);
+		}
 	}
 
 	private void TryResetParameters()
 	{
-		_customParameters
-			.CopyAndClear()
-			.ForEach(p => p.Value = null);
+		foreach (var (param, ignoreOnSave) in _customParameters.CopyAndClear())
+		{
+			param.Value = null;
+			param.IgnoreOnSave = ignoreOnSave;
+		}
 	}
 
 	private void StopComposition(CompositionDiagramElement composition)

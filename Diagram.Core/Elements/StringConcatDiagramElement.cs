@@ -17,7 +17,7 @@ using SmartFormat.Core.Parsing;
 [Doc("topics/designer/strategies/using_visual_designer/elements/notifying/string_concat.html")]
 public sealed class StringConcatDiagramElement : DiagramElement
 {
-	private static readonly SmartFormatter _formatter = StringHelper.CreateSmartFormatterEx();
+	private static readonly SmartFormatter _formatter = CompositionHelper.CreateDiagramFormatter();
 
 	/// <inheritdoc />
 	public override Guid TypeId { get; } = "A1B2C3D4-E5F6-7890-ABCD-EF1234567890".To<Guid>();

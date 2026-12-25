@@ -12,6 +12,26 @@
 [Doc("topics/designer/strategies/using_visual_designer/elements/common/comparison.html")]
 public sealed class ComparisonDiagramElement : DiagramElement
 {
+	private sealed class OperatorsSource : ItemsSourceBase<ComparisonOperator>
+	{
+		public static readonly ComparisonOperator[] Supported =
+		[
+			ComparisonOperator.Equal,
+			ComparisonOperator.NotEqual,
+			ComparisonOperator.Greater,
+			ComparisonOperator.GreaterOrEqual,
+			ComparisonOperator.Less,
+			ComparisonOperator.LessOrEqual,
+			ComparisonOperator.Any,
+		];
+
+		protected override IEnumerable<ComparisonOperator> GetValues() => Supported;
+		protected override string GetName(ComparisonOperator value) => OperatorName(value);
+	}
+
+	private static string OperatorName(ComparisonOperator value)
+		=> value == ComparisonOperator.Any ? LocalizedStrings.Any : value.GetDisplayName();
+
 	private readonly DiagramSocket _outputSocket;
 
 	/// <inheritdoc />
@@ -72,7 +92,9 @@ public sealed class ComparisonDiagramElement : DiagramElement
 		_operator = AddParam<ComparisonOperator?>(nameof(Operator))
 			.SetBasic(true)
 			.SetDisplay(LocalizedStrings.Condition, LocalizedStrings.Operator, LocalizedStrings.EqualityOperator, 20)
-			.SetOnValueChangedHandler(value => SetElementName(value?.GetDisplayName()));
+			.SetEditor(new ItemsSourceAttribute(typeof(OperatorsSource)))
+			.SetCanOptimize()
+			.SetOnValueChangedHandler(value => SetElementName(value is { } op ? OperatorName(op) : null));
 
 		_rightValue = AddParam(nameof(RightValue), right)
 			.SetBasic(true)
@@ -86,6 +108,9 @@ public sealed class ComparisonDiagramElement : DiagramElement
 	{
 		if (Operator == null)
 			throw new InvalidOperationException(LocalizedStrings.NotInitializedParams.Put(LocalizedStrings.Comparison));
+
+		if (!OperatorsSource.Supported.Contains(Operator.Value))
+			throw new InvalidOperationException($"{LocalizedStrings.Comparison} ({OperatorName(Operator.Value)}): {LocalizedStrings.InvalidValue}");
 
 		base.OnPrepare();
 	}

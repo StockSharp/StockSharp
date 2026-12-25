@@ -5,6 +5,70 @@
 /// </summary>
 public abstract class OrderBaseDiagramElement : DiagramElement
 {
+	// Both registration and replacement report the life of the newly submitted order.
+	// Their first socket IDs differ in saved diagrams.
+	private protected sealed class OrderOutputs(OrderBaseDiagramElement owner, StaticSocketIds orderId)
+	{
+		private readonly DiagramSocket _registered = owner.AddOutput(orderId, LocalizedStrings.Order, DiagramSocketType.Order);
+		private readonly DiagramSocket _failed = owner.AddOutput(StaticSocketIds.OrderFail, LocalizedStrings.OrderFail, DiagramSocketType.OrderFail);
+		private readonly DiagramSocket _trade = owner.AddOutput(StaticSocketIds.MyTrade, LocalizedStrings.OwnTrade, DiagramSocketType.MyTrade);
+		private readonly DiagramSocket _cancelled = owner.AddOutput("Cancelled", LocalizedStrings.Cancel, DiagramSocketType.Order, isDynamic: false);
+		private readonly DiagramSocket _matched = owner.AddOutput("Matched", LocalizedStrings.Match, DiagramSocketType.Order, isDynamic: false);
+		private readonly DiagramSocket _finished = owner.AddOutput("Finished", LocalizedStrings.Finished, DiagramSocketType.Order, isDynamic: false);
+
+		public void Track(Order order)
+		{
+			var strategy = owner.Strategy;
+
+			if (_registered.IsObserved)
+			{
+				order.WhenRegistered(strategy)
+					.Do(ord => owner.RaiseOptionalOutput(_registered, ord.ServerTime, ord))
+					.Apply(strategy);
+			}
+
+			if (_failed.IsObserved || _finished.IsObserved)
+			{
+				order.WhenRegisterFailed(strategy)
+					.Do(fail =>
+					{
+						owner.RaiseOptionalOutput(_failed, fail.ServerTime, fail);
+						owner.RaiseOptionalOutput(_finished, fail.ServerTime, order);
+					})
+					.Apply(strategy);
+			}
+
+			if (_trade.IsObserved || _matched.IsObserved || _finished.IsObserved)
+			{
+				order.WhenNewTrade(strategy)
+					.Do(trade =>
+					{
+						var time = trade.Trade.ServerTime;
+						owner.RaiseOptionalOutput(_trade, time, trade);
+
+						if (!trade.Order.IsMatched())
+							return;
+
+						owner.RaiseOptionalOutput(_matched, time, order);
+						owner.RaiseOptionalOutput(_finished, time, order);
+					})
+					.Apply(strategy);
+			}
+
+			if (_cancelled.IsObserved || _finished.IsObserved)
+			{
+				order.WhenCanceled(strategy)
+					.Do(ord =>
+					{
+						var time = ord.CancelledTime ?? strategy.CurrentTime;
+						owner.RaiseOptionalOutput(_cancelled, time, ord);
+						owner.RaiseOptionalOutput(_finished, time, ord);
+					})
+					.Apply(strategy);
+			}
+		}
+	}
+
 	private readonly DiagramElementParam<bool> _onlineOnly;
 
 	/// <summary>

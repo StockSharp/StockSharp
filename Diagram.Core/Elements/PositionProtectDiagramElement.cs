@@ -27,8 +27,6 @@ public class PositionProtectDiagramElement : DiagramElement
 	private readonly HashSet<(Order order, long tradeId)> _processedTradeIds = [];
 	private readonly Dictionary<Order, HashSet<string>> _processedTradeStringIds = [];
 
-	private bool _canTradeSocket;
-
 	/// <inheritdoc />
 	public override Guid TypeId { get; } = "7712FF8B-0270-49FA-9663-196A9A03BFE8".To<Guid>();
 
@@ -198,8 +196,6 @@ public class PositionProtectDiagramElement : DiagramElement
 	{
 		base.OnReseted();
 
-		_canTradeSocket = default;
-
 		_controller.Clear();
 		_posController = default;
 		_posSecurity = default;
@@ -215,8 +211,6 @@ public class PositionProtectDiagramElement : DiagramElement
 	{
 		if (!IsTakeSet && !IsStopSet)
 			throw new InvalidOperationException(LocalizedStrings.NoTakeAndStop);
-
-		_canTradeSocket = _tradeSocket.IsConnected;
 
 		base.OnPrepare();
 	}
@@ -348,11 +342,7 @@ public class PositionProtectDiagramElement : DiagramElement
 				if (TryAddTrade(trade))
 					_posController?.Update(trade.Trade.Price, trade.GetPosition(), trade.Trade.ServerTime);
 
-				if (_canTradeSocket)
-				{
-					RaiseProcessOutput(_tradeSocket, trade.Trade.ServerTime, trade);
-					Strategy.Flush(trade.Trade);
-				}
+				RaiseOptionalOutput(_tradeSocket, trade.Trade.ServerTime, trade);
 			})
 			.Apply(Strategy);
 

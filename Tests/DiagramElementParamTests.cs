@@ -48,6 +48,40 @@ public class DiagramElementParamTests : BaseTestClass
 	}
 
 	[TestMethod]
+	public void PositionSettingsFollowTheExecutionAlgorithmWithoutLosingTheirValues()
+	{
+		using var modify = new PositionModifyElement();
+		var changes = 0;
+		modify.PropertiesChanged += () => changes++;
+
+		void check(bool part, bool interval)
+		{
+			var properties = System.ComponentModel.TypeDescriptor.GetProperties(modify);
+			AreEqual(part, properties[nameof(modify.VolumePart)].IsBrowsable, modify.Algorithm.ToString());
+			AreEqual(interval, properties[nameof(modify.TimeInterval)].IsBrowsable, modify.Algorithm.ToString());
+		}
+
+		check(false, false);
+		modify.Algorithm = PositionModifyAlgorithms.TWAP;
+		IsTrue(changes > 0);
+		check(true, true);
+		modify.TimeInterval = TimeSpan.FromSeconds(15);
+		modify.VolumePart = new Unit(2);
+		foreach (var algorithm in new[] { PositionModifyAlgorithms.VWAP, PositionModifyAlgorithms.Iceberg, PositionModifyAlgorithms.Quoting })
+		{
+			modify.Algorithm = algorithm;
+			check(true, false);
+		}
+
+		modify.Algorithm = PositionModifyAlgorithms.MarketOrder;
+		check(false, false);
+		modify.Algorithm = PositionModifyAlgorithms.TWAP;
+		check(true, true);
+		AreEqual(TimeSpan.FromSeconds(15), modify.TimeInterval);
+		AreEqual(2m, modify.VolumePart.Value);
+	}
+
+	[TestMethod]
 	public void AComplexIndicatorsPartsExposeEditablePeriods()
 	{
 		using var type = new IndicatorType(typeof(RelativeVigorIndex));

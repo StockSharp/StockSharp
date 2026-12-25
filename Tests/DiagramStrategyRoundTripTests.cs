@@ -394,6 +394,76 @@ public class DiagramStrategyRoundTripTests : BaseTestClass
 		second.Length.AssertEqual(30);
 	}
 
+	[TestMethod]
+	public void RuntimeValuesDoNotCreateUndoEditsInAnOpenDiagram()
+	{
+		var graph = new Graph();
+		graph.Model.UndoManager = new Mock<IUndoManager>().Object;
+		var variable = new VariableDiagramElement { Type = DiagramSocketType.Security };
+		graph.Add(variable);
+		var changes = 0;
+		graph.Model.ModelChanged += () => changes++;
+
+		graph.Composition.SuspendUndoManager();
+		variable.Value = Helper.CreateSecurity();
+		AreEqual(0, changes);
+
+		graph.Composition.ResumeUndoManager();
+		variable.Value = null;
+		IsTrue(changes > 0);
+	}
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task EmptyVariablesUseTheStrategySecurityAndPortfolioForOneRunOnly(bool editorAttached)
+	{
+		var graph = new Graph();
+		if (editorAttached)
+			graph.Model.UndoManager = new Mock<IUndoManager>().Object;
+
+		var security = new VariableDiagramElement { Type = DiagramSocketType.Security };
+		var portfolio = new VariableDiagramElement { Type = DiagramSocketType.Portfolio };
+		var fixedSecurity = Helper.CreateSecurity();
+		var specified = new VariableDiagramElement { Type = DiagramSocketType.Security, Value = fixedSecurity };
+		var source = graph.Add(security);
+		graph.Add(portfolio);
+		graph.Add(specified);
+		var candles = graph.Add(new CandlesDiagramElement { DataType = TimeSpan.FromMinutes(5).TimeFrame() });
+		graph.Link(source, SocketId(StaticSocketIds.Output), candles, SocketId(StaticSocketIds.Security));
+
+		var connector = new Mock<IConnector>();
+		connector.Setup(c => c.TransactionIdGenerator).Returns(new IncrementalIdGenerator());
+		connector.As<ITimeProvider>().Setup(c => c.CurrentTime).Returns(_time);
+		connector.As<ILogSource>().Setup(c => c.CurrentTime).Returns(_time);
+		var strategy = graph.Strategy;
+		var errors = new List<Exception>();
+		strategy.Error += (_, error) => errors.Add(error);
+		strategy.Connector = connector.Object;
+		strategy.Security = Helper.CreateSecurity();
+		strategy.Portfolio = Helper.CreatePortfolio();
+
+		await strategy.StartAsync(CancellationToken);
+		await strategy.Engine.OnMessageAsync(new StrategyEngine.StrategyStateMessage(ProcessStates.Started), CancellationToken);
+
+		AreEqual(0, errors.Count, errors.FirstOrDefault()?.Message);
+		AreSame(strategy.Security, security.Value);
+		AreSame(strategy.Portfolio, portfolio.Value);
+		AreSame(fixedSecurity, specified.Value);
+		IsFalse(await strategy.StopIfNoMarketDataAsync(CancellationToken));
+
+		await strategy.StopAsync(CancellationToken);
+		await strategy.Engine.OnMessageAsync(new StrategyEngine.StrategyStateMessage(ProcessStates.Stopping), CancellationToken);
+		await strategy.Engine.OnMessageAsync(new StrategyEngine.StrategyStateMessage(ProcessStates.Stopped), CancellationToken);
+
+		AreEqual(ProcessStates.Stopped, strategy.ProcessState);
+		IsNull(security.Value);
+		IsNull(portfolio.Value);
+		AreSame(fixedSecurity, specified.Value);
+		IsFalse(security.Parameters.Single(p => p.Name == nameof(security.Value)).IgnoreOnSave);
+		IsFalse(portfolio.Parameters.Single(p => p.Name == nameof(portfolio.Value)).IgnoreOnSave);
+	}
+
 	/// <summary>
 	/// A scheme asks for its market data as it starts: by the time the strategy is started the candles of its source are
 	/// among its own subscriptions, so it is not taken for a strategy without market data and stopped.
@@ -445,6 +515,84 @@ public class DiagramStrategyRoundTripTests : BaseTestClass
 
 		below.Count.AssertEqual(1, "one pass of the inputs must put exactly one value out");
 		below[0].GetValue<bool>().AssertTrue("3 is not above 5, and the negation of that is what the last element must emit");
+	}
+
+	[TestMethod]
+	public async Task PublishedComparisonsCanBeConfiguredPerCompositionInstance()
+	{
+		using var template = NewComposition("Cross");
+		var previous = new ComparisonDiagramElement { Operator = ComparisonOperator.Less, Name = "Previous", CanAutoName = false, ShowParameters = true };
+		var current = new ComparisonDiagramElement { Operator = ComparisonOperator.GreaterOrEqual, Name = "Current", CanAutoName = false, ShowParameters = true };
+		template.Model.AddElement(previous);
+		template.Model.AddElement(current);
+		template.Model.AddElement(new ComparisonDiagramElement { Operator = ComparisonOperator.Any });
+
+		using var up = (CompositionDiagramElement)await template.CloneAsync(false, CancellationToken);
+		using var down = (CompositionDiagramElement)await template.CloneAsync(false, CancellationToken);
+
+		var properties = System.ComponentModel.TypeDescriptor.GetProperties(down);
+		var controls = properties.Cast<System.ComponentModel.PropertyDescriptor>()
+			.Where(p => p.PropertyType == typeof(ComparisonOperator?)).ToArray();
+		AreEqual(2, controls.Length);
+		static string Label(System.ComponentModel.PropertyDescriptor p)
+			=> p.Attributes.OfType<System.ComponentModel.DataAnnotations.DisplayAttribute>().Single().GetName();
+
+		controls.Single(p => Label(p).Contains("Previous")).SetValue(down, ComparisonOperator.Greater);
+		controls.Single(p => Label(p).Contains("Current")).SetValue(down, ComparisonOperator.LessOrEqual);
+
+		using var saved = (CompositionDiagramElement)await template.CloneAsync(false, CancellationToken);
+		await saved.LoadAsync(await down.SaveAsync(CancellationToken), CancellationToken);
+
+		static ComparisonOperator?[] Values(CompositionDiagramElement scheme)
+			=> [.. scheme.Model.Elements.Cast<ComparisonDiagramElement>().Select(c => c.Operator)];
+
+		AreEqual(ComparisonOperator.Less, previous.Operator);
+		AreEqual(ComparisonOperator.GreaterOrEqual, current.Operator);
+		IsTrue(Values(template).SequenceEqual(Values(up)));
+		AreEqual(ComparisonOperator.Greater, Values(saved)[0]);
+		AreEqual(ComparisonOperator.LessOrEqual, Values(saved)[1]);
+	}
+
+	/// <summary>A saved expression from an older editor must fail before the first market event.</summary>
+	[TestMethod]
+	[DataRow(ComparisonOperator.In)]
+	[DataRow(ComparisonOperator.Like)]
+	public async Task UnsupportedNumericComparisonFailsAtPreparation(ComparisonOperator operation)
+	{
+		using var graph = BuildThresholdComposition();
+		graph.Elements.OfType<ComparisonDiagramElement>().Single().Operator = operation;
+		var registry = NewRegistry(new SourceDiagramElement(), new ComparisonDiagramElement(), new LogicalConditionDiagramElement());
+		var saved = await (await registry.SerializeAsync(graph, true, null, CancellationToken)).SerializeInvariantAsync(true, CancellationToken);
+		using var loaded = (await registry.DeserializeAsync(await saved.DeserializeInvariantAsync(CancellationToken), ICompositionRegistryExtensions.NotSupported, CancellationToken)).element;
+
+		AreEqual(operation, loaded.Elements.OfType<ComparisonDiagramElement>().Single().Operator);
+		var error = await ThrowsExactlyAsync<InvalidOperationException>(() => loaded.PrepareAsync(CancellationToken).AsTask());
+		StringAssert.Contains(error.Message, operation.GetDisplayName());
+	}
+
+	/// <summary>Every operation offered by the editor must accept the two numeric inputs of the block.</summary>
+	[TestMethod]
+	public async Task AllComparisonChoicesRunOnNumericInputs()
+	{
+		using var element = new ComparisonDiagramElement();
+		var parameter = element.Parameters.Single(p => p.Name == nameof(element.Operator));
+		var source = parameter.Attributes.OfType<ItemsSourceAttribute>().SingleOrDefault();
+		var choices = source is null
+			? Enum.GetValues<ComparisonOperator>()
+			: source.Type.CreateInstance<IItemsSource<ComparisonOperator>>().Values.Select(item => item.Value).ToArray();
+
+		foreach (var operation in choices)
+		{
+			using var composition = BuildThresholdComposition();
+			composition.Elements.OfType<ComparisonDiagramElement>().Single().Operator = operation;
+			var output = await RunThreshold(composition, 10, 5, CancellationToken);
+			// The threshold graph negates the comparison before publishing its output.
+			var matches = operation is ComparisonOperator.Greater or ComparisonOperator.GreaterOrEqual or ComparisonOperator.NotEqual or ComparisonOperator.Any;
+			output.Single().GetValue<bool>().AssertEqual(!matches, operation.ToString());
+		}
+
+		choices.Length.AssertEqual(7);
+		choices.Distinct().Count().AssertEqual(choices.Length);
 	}
 
 	/// <summary>
@@ -713,10 +861,9 @@ public class DiagramStrategyRoundTripTests : BaseTestClass
 		public Subscription Orders { get; set; }
 	}
 
-	// Every output of the register element is wired to a leaf: the element only reports what someone
-	// downstream is listening for, so an unwired socket would report nothing at all. A limit element is
-	// wired to a price source as well - it refuses to start without one.
-	private async Task<OrderRun> StartOrderGraphAsync(Sides direction, bool isMarket, Action<OrderRegisterDiagramElement> configure)
+	// By default each output feeds a recording element. The debugger can also observe a socket directly.
+	private async Task<OrderRun> StartOrderGraphAsync(Sides direction, bool isMarket, Action<OrderRegisterDiagramElement> configure,
+		Action<Graph, OrderRegisterDiagramElement> observe = null)
 	{
 		var graph = new Graph();
 
@@ -759,12 +906,17 @@ public class DiagramStrategyRoundTripTests : BaseTestClass
 		if (!isMarket)
 			graph.Link(priceNode, outputId, registerNode, SocketId(StaticSocketIds.Price));
 
-		graph.Link(registerNode, SocketId(StaticSocketIds.Order), registeredNode, inputId);
-		graph.Link(registerNode, SocketId(StaticSocketIds.OrderFail), failedNode, inputId);
-		graph.Link(registerNode, SocketId(StaticSocketIds.MyTrade), tradedNode, inputId);
-		graph.Link(registerNode, "Matched", matchedNode, inputId);
-		graph.Link(registerNode, "Finished", finishedNode, inputId);
-		graph.Link(registerNode, "Cancelled", cancelledNode, inputId);
+		if (observe is null)
+		{
+			graph.Link(registerNode, SocketId(StaticSocketIds.Order), registeredNode, inputId);
+			graph.Link(registerNode, SocketId(StaticSocketIds.OrderFail), failedNode, inputId);
+			graph.Link(registerNode, SocketId(StaticSocketIds.MyTrade), tradedNode, inputId);
+			graph.Link(registerNode, "Matched", matchedNode, inputId);
+			graph.Link(registerNode, "Finished", finishedNode, inputId);
+			graph.Link(registerNode, "Cancelled", cancelledNode, inputId);
+		}
+		else
+			observe(graph, register);
 
 		var idGenerator = new IncrementalIdGenerator();
 		var submitted = new List<Order>();
@@ -838,6 +990,149 @@ public class DiagramStrategyRoundTripTests : BaseTestClass
 		order.State = OrderStates.Active;
 		order.Balance = order.Volume;
 		run.Strategy.OnConnectorOrderReceived(run.Orders, order);
+	}
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task UnwiredOrderOutputsReportToTheDebuggerWithoutProducingAnotherClockEvent(bool reject)
+	{
+		var clock = new RecordingDiagramElement();
+		var seen = new List<(string Socket, object Value)>();
+		DiagramDebugger debugger = null;
+		var run = await StartOrderGraphAsync(Sides.Buy, false, _ => { }, (graph, register) =>
+		{
+			graph.Link(graph.Add(new TimeDiagramElement()), SocketId(StaticSocketIds.Output), graph.Add(clock), SocketId(StaticSocketIds.Input));
+			debugger = new DiagramDebugger(graph.Composition);
+			foreach (var output in register.OutputSockets)
+				debugger.AddBreak(output);
+			debugger.Break += socket =>
+			{
+				seen.Add((socket.Id, socket.Value));
+				debugger.Continue();
+			};
+		});
+
+		using (debugger)
+		{
+			AreEqual(1, clock.Received.Count);
+			if (reject)
+			{
+				run.Strategy.TradingMode = StrategyTradingModes.Disabled;
+				Emit(run, 1m, 330m, _time);
+				AreEqual(0, run.Submitted.Count);
+				CollectionAssert.AreEqual(new[] { "OrderFail", "Finished" }, seen.Select(x => x.Socket).ToArray());
+				IsInstanceOfType<OrderFail>(seen[0].Value);
+				IsInstanceOfType<Order>(seen[1].Value);
+			}
+			else
+			{
+				var order = Fire(run, 1m, 330m);
+				Activate(run, order);
+				var fill = new MyTrade
+				{
+					Order = order,
+					Trade = new ExecutionMessage
+					{
+						DataTypeEx = DataType.Ticks,
+						TradeId = 1,
+						TradePrice = 326.36m,
+						TradeVolume = order.Volume,
+						SecurityId = order.Security.ToSecurityId(),
+						ServerTime = _time,
+					},
+				};
+				run.Strategy.OnTradeReceived(run.Orders, fill);
+				CollectionAssert.AreEqual(new[] { "Order", "MyTrade", "Matched", "Finished" }, seen.Select(x => x.Socket).ToArray());
+				AreSame(order, seen[0].Value);
+				AreSame(fill, seen[1].Value);
+				AreSame(order, seen[2].Value);
+				AreSame(order, seen[3].Value);
+			}
+
+			AreEqual(1, clock.Received.Count, "Watching an output must not trigger unconnected branches of the strategy.");
+		}
+	}
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task ReplacementOutputsFollowOnlyTheNewOrderAndKeepTheirDeclaredTypes(bool reject)
+	{
+		var source = new SourceDiagramElement(DiagramSocketType.Order);
+		var price = new SourceDiagramElement(DiagramSocketType.Unit);
+		var trigger = new SourceDiagramElement();
+		var results = new Dictionary<string, RecordingDiagramElement>();
+		var run = await StartOrderGraphAsync(Sides.Buy, false, _ => { }, (graph, _) =>
+		{
+			var replace = new OrderReplaceDiagramElement { OnlineOnly = false };
+			var node = graph.Add(replace);
+			graph.Link(graph.Add(source), SocketId(StaticSocketIds.Output), node, SocketId(StaticSocketIds.Order));
+			graph.Link(graph.Add(price), SocketId(StaticSocketIds.Output), node, SocketId(StaticSocketIds.Price));
+			graph.Link(graph.Add(trigger), SocketId(StaticSocketIds.Output), node, SocketId(StaticSocketIds.Trigger));
+			foreach (var output in replace.OutputSockets)
+			{
+				var sink = new RecordingDiagramElement();
+				results.Add(output.Id, sink);
+				graph.Link(node, output.Id, graph.Add(sink), SocketId(StaticSocketIds.Input));
+			}
+		});
+
+		var old = Fire(run, 3m, 300m);
+		Activate(run, old);
+		Order replacement = null;
+		Mock.Get(run.Strategy.Connector)
+			.Setup(c => c.ReRegisterOrder(old, It.IsAny<Order>()))
+			.Callback<Order, Order>((_, next) =>
+			{
+				replacement = next;
+				next.TransactionId = run.Strategy.Connector.TransactionIdGenerator.GetNextId();
+			});
+		if (reject)
+			run.Strategy.TradingMode = StrategyTradingModes.Disabled;
+
+		source.Emit(_time, old);
+		price.Emit(_time, 330m);
+		trigger.Emit(_time, true);
+
+		if (reject)
+		{
+			IsNull(replacement);
+			var fail = results["OrderFail"].Received.Single().GetValue<OrderFail>();
+			AreNotSame(old, fail.Order);
+			AreSame(fail.Order, results["Finished"].Received.Single().Value);
+			return;
+		}
+
+		IsNotNull(replacement);
+		AreEqual(330m, replacement.Price);
+		AreEqual(old.Volume, replacement.Volume);
+		old.State = OrderStates.Done;
+		old.CancelledTime = _time.AddSeconds(1);
+		run.Strategy.OnConnectorOrderReceived(run.Orders, old);
+		AreEqual(0, results["Cancelled"].Received.Count);
+		AreEqual(0, results["Finished"].Received.Count);
+
+		replacement.ServerTime = _time.AddSeconds(2);
+		Activate(run, replacement);
+		AreSame(replacement, results["Output"].Received.Single().Value);
+		var trade = new MyTrade
+		{
+			Order = replacement,
+			Trade = new ExecutionMessage
+			{
+				DataTypeEx = DataType.Ticks,
+				TradeId = 1,
+				TradePrice = 326.36m,
+				TradeVolume = replacement.Volume,
+				SecurityId = replacement.Security.ToSecurityId(),
+				ServerTime = replacement.ServerTime,
+			},
+		};
+		run.Strategy.OnTradeReceived(run.Orders, trade);
+		AreSame(trade, results["MyTrade"].Received.Single().Value);
+		AreSame(replacement, results["Matched"].Received.Single().Value);
+		AreSame(replacement, results["Finished"].Received.Single().Value);
 	}
 
 	/// <summary>
@@ -1352,13 +1647,13 @@ public class DiagramStrategyRoundTripTests : BaseTestClass
 
 	// The element makes a new socket pair as soon as the last one is taken, so the pairs have to be
 	// wired one at a time: link an input, link the output that goes with it, then move on.
-	private static async Task<SyncRun> StartSyncGraph(TimeSpan interval, bool clearSockets, CancellationToken cancellationToken)
+	private static async Task<SyncRun> StartSyncGraph(TimeSpan interval, bool clearSockets, CancellationToken cancellationToken, TimeSpan timeout = default)
 	{
 		var graph = new Graph();
 
 		var first = new SourceDiagramElement();
 		var second = new SourceDiagramElement();
-		var sync = new SyncDiagramElement { Interval = interval, ClearSockets = clearSockets };
+		var sync = new SyncDiagramElement { Interval = interval, ClearSockets = clearSockets, Timeout = timeout };
 		var firstOut = new RecordingDiagramElement();
 		var secondOut = new RecordingDiagramElement();
 
@@ -1586,6 +1881,87 @@ public class DiagramStrategyRoundTripTests : BaseTestClass
 		// 10:01:10 for the second.
 		run.FirstOut.Received[0].Time.AssertEqual(_time.AddSeconds(30), "a set is stamped with the earliest time of the values in it");
 		run.FirstOut.Received[1].Time.AssertEqual(_time.AddSeconds(70), "a set is stamped with the earliest time of the values in it");
+	}
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task Sync_timeout_skips_one_sided_quotes_and_releases_the_next_complete_pair(bool clearSockets)
+	{
+		var run = await StartSyncGraph(TimeSpan.FromSeconds(1), clearSockets, CancellationToken, TimeSpan.FromSeconds(1));
+
+		run.First.Emit(_time, 305.23m);
+		run.First.Emit(_time.AddSeconds(23), 305.26m);
+		run.FirstOut.Received.Count.AssertEqual(0);
+
+		run.Second.Emit(_time.AddSeconds(23), 305.22m);
+		run.FirstOut.Received.Count.AssertEqual(1);
+		run.SecondOut.Received.Count.AssertEqual(1);
+		run.FirstOut.Received[0].Value.AssertEqual(305.26m);
+		run.SecondOut.Received[0].Value.AssertEqual(305.22m);
+		run.FirstOut.Received[0].Time.AssertEqual(_time.AddSeconds(23));
+
+		// A late quote cannot reopen the discarded interval.
+		run.Second.Emit(_time, 305.19m);
+		run.First.Emit(_time, 305.23m);
+		run.FirstOut.Received.Count.AssertEqual(1);
+	}
+
+	[TestMethod]
+	public async Task Sync_timeout_waits_until_the_interval_ends_and_preserves_queued_complete_pairs()
+	{
+		var run = await StartSyncGraph(TimeSpan.FromSeconds(10), true, CancellationToken, TimeSpan.FromSeconds(10));
+
+		run.First.Emit(_time.AddSeconds(1), "missing partner");
+		run.First.Emit(_time.AddSeconds(10), "a");
+		run.Second.Emit(_time.AddSeconds(12), "b");
+		run.FirstOut.Received.Count.AssertEqual(0);
+
+		// The grace period elapses at 10:00:20 in event time.
+		run.First.Emit(_time.AddSeconds(20), "next");
+		run.FirstOut.Received.Count.AssertEqual(1);
+		run.FirstOut.Received[0].Value.AssertEqual("a");
+		run.SecondOut.Received[0].Value.AssertEqual("b");
+	}
+
+	[TestMethod]
+	public async Task Sync_timeout_releases_a_waiting_pair_before_a_new_value_can_overwrite_it()
+	{
+		var run = await StartSyncGraph(TimeSpan.FromSeconds(10), true, CancellationToken, TimeSpan.FromSeconds(3));
+
+		run.First.Emit(_time, "no partner");
+		run.First.Emit(_time.AddSeconds(10), "a");
+		run.Second.Emit(_time.AddSeconds(12), "b");
+		run.First.Emit(_time.AddSeconds(13), "c");
+		run.Second.Emit(_time.AddSeconds(14), "d");
+
+		run.FirstOut.Received.Count.AssertEqual(2);
+		run.FirstOut.Received[0].Value.AssertEqual("a");
+		run.FirstOut.Received[1].Value.AssertEqual("c");
+		run.SecondOut.Received[0].Value.AssertEqual("b");
+		run.SecondOut.Received[1].Value.AssertEqual("d");
+	}
+
+	[TestMethod]
+	public async Task Sync_timeout_accepts_a_late_partner_during_the_grace_period()
+	{
+		var run = await StartSyncGraph(TimeSpan.FromSeconds(10), true, CancellationToken, TimeSpan.FromSeconds(3));
+
+		run.First.Emit(_time.AddSeconds(1), "first");
+		run.First.Emit(_time.AddSeconds(10), "next");
+		run.Second.Emit(_time.AddSeconds(12), "next partner");
+		run.Second.Emit(_time.AddSeconds(2), "late");
+		run.FirstOut.Received.Count.AssertEqual(2);
+		run.SecondOut.Received[0].Value.AssertEqual("late");
+		run.SecondOut.Received[1].Value.AssertEqual("next partner");
+	}
+
+	[TestMethod]
+	public void Sync_timeout_defaults_to_unlimited_and_cannot_be_negative()
+	{
+		var sync = new SyncDiagramElement();
+		sync.Timeout.AssertEqual(TimeSpan.Zero);
+		Throws<ArgumentOutOfRangeException>(() => sync.Timeout = TimeSpan.FromTicks(-1));
 	}
 
 	/// <summary>
@@ -2695,6 +3071,50 @@ public class DiagramStrategyRoundTripTests : BaseTestClass
 
 	#endregion
 
+	#region String templates
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task Trade_templates_read_the_socket_contract_and_keep_message_fields(bool concatenate)
+	{
+		var graph = new Graph();
+		var ticks = new SourceDiagramElement(DiagramSocketType.Trade);
+		DiagramElement text = concatenate
+			? new StringConcatDiagramElement { Template = "{tick.Id}/{tick.StringId}/{tick.Status} {tick.Price:F2} × {tick.Volume} ({tick.TradePrice})" }
+			: new StringFormatDiagramElement { Template = "{Id}/{StringId}/{Status} {Price:F2} × {Volume} ({TradePrice})" };
+		var output = new RecordingDiagramElement();
+
+		var tickNode = graph.Add(ticks);
+		var textNode = graph.Add(text);
+		var sink = graph.Add(output);
+		graph.Link(tickNode, SocketId(StaticSocketIds.Output), textNode, text.InputSockets.Single().Id);
+		graph.Link(textNode, SocketId(StaticSocketIds.Output), sink, SocketId(StaticSocketIds.Input));
+
+		await graph.Composition.PrepareAsync(CancellationToken);
+		graph.Composition.Start(_time);
+
+		foreach (var price in new[] { 305.26m, 305.2m })
+		{
+			var trade = new ExecutionMessage
+			{
+				DataTypeEx = DataType.Ticks,
+				TradeId = 15500000,
+				TradeStringId = "A1",
+				TradeStatus = 7,
+				TradePrice = price,
+				TradeVolume = 0.125m,
+			};
+
+			var count = output.Received.Count;
+			ticks.Emit(_time.AddSeconds(count + 1), trade);
+			output.Received.Count.AssertEqual(count + 1);
+			output.Received[^1].GetValue<string>().AssertEqual($"15500000/A1/7 {price:F2} × {trade.TradeVolume} ({price})");
+		}
+	}
+
+	#endregion
+
 	#region A formula element
 
 	private sealed class FormulaRun
@@ -3212,6 +3632,42 @@ public class DiagramStrategyRoundTripTests : BaseTestClass
 	}
 
 	/// <summary>
+	/// Two lines of the same type on one panel must still be identifiable by title at their
+	/// original inputs when the panel is reopened.
+	/// </summary>
+	[TestMethod]
+	public async Task ChartInputsKeepSeriesTitlesAcrossSaveAndLoad()
+	{
+		using var panel = new DummyChartDiagramElement();
+
+		string AddSeries(string title)
+		{
+			var line = new DummyChartDiagramElement.DummyChartIndicatorElementWrapper();
+			((IChartIndicatorElementWrapper)line).Element.FullTitle = title;
+			panel.IndicatorElements.Add(line);
+			return panel.InputSockets.First().Id;
+		}
+
+		var fast = AddSeries("SMA 3");
+		var slow = AddSeries("SMA 7");
+		AreNotEqual(fast, slow);
+
+		void Check(DummyChartDiagramElement chart)
+		{
+			chart.InputSockets.Single(s => s.Id == fast).Name.AssertEqual("SMA 3");
+			chart.InputSockets.Single(s => s.Id == slow).Name.AssertEqual("SMA 7");
+			chart.InputSockets.Count().AssertEqual(3);
+		}
+
+		var storage = new SettingsStorage();
+		await panel.SaveAsync(storage, CancellationToken);
+		using var restored = new DummyChartDiagramElement();
+		await restored.LoadAsync(storage, CancellationToken);
+		Check(restored);
+		Check(panel);
+	}
+
+	/// <summary>
 	/// Indicator values wired into a panel become an indicator series the same way candles become a
 	/// candle series - also on the panel that draws nothing, which a run without a window uses.
 	/// </summary>
@@ -3706,6 +4162,60 @@ public class DiagramStrategyRoundTripTests : BaseTestClass
 		await strategy.OnNewMessage(new TimeMessage { ServerTime = _time }, CancellationToken);
 		AreEqual(ProcessStates.Started, strategy.ProcessState);
 		await strategy.StopAsync(CancellationToken);
+	}
+
+	/// <summary>Position modification uses Volume for both the requested size and the remaining size.</summary>
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task A_breakpoint_keeps_its_side_when_both_sockets_have_the_same_id(bool both)
+	{
+		var graph = new Graph();
+		var modify = new PositionModifyElement();
+		graph.Add(modify);
+		var id = SocketId(StaticSocketIds.Volume);
+		var input = modify.InputSockets.Single(s => s.Id == id);
+		var output = modify.OutputSockets.Single(s => s.Id == id);
+
+		using var debugger = new DiagramDebugger(graph.Composition);
+		debugger.AddBreak(output).AssertTrue();
+		if (both)
+			debugger.AddBreak(input).AssertTrue();
+
+		var saved = new SettingsStorage();
+		await debugger.SaveAsync(saved, CancellationToken);
+		debugger.RemoveAllBreaks();
+		await debugger.LoadAsync(saved, CancellationToken);
+
+		debugger.IsBreak(output).AssertTrue("the balance output must keep its own breakpoint");
+		debugger.IsBreak(input).AssertEqual(both, "the volume input must only stop if explicitly marked");
+	}
+
+	/// <summary>Earlier layouts stored only the socket id and used the first input in case of ambiguity.</summary>
+	[TestMethod]
+	public async Task Legacy_breakpoints_still_match_input_first_and_allow_output_only_ids()
+	{
+		var graph = new Graph();
+		var modify = new PositionModifyElement();
+		graph.Add(modify);
+		var volume = SocketId(StaticSocketIds.Volume);
+		var order = SocketId(StaticSocketIds.Order);
+		SettingsStorage oldPoint(string socketId)
+		{
+			var point = new SettingsStorage();
+			point.SetValue("SocketId", socketId);
+			point.SetValue("ElementIds", new[] { graph.Composition.Id, modify.Id });
+			return point;
+		}
+
+		var storage = new SettingsStorage();
+		storage.SetValue("Breakpoints", new[] { oldPoint(volume), oldPoint(order) });
+		using var debugger = new DiagramDebugger(graph.Composition);
+		await debugger.LoadAsync(storage, CancellationToken);
+
+		debugger.IsBreak(modify.InputSockets.FindById(volume)).AssertTrue();
+		debugger.IsBreak(modify.OutputSockets.FindById(volume)).AssertFalse();
+		debugger.IsBreak(modify.OutputSockets.FindById(order)).AssertTrue();
 	}
 
 	private sealed class DebugRun

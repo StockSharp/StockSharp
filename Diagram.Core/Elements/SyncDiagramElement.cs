@@ -127,6 +127,18 @@ public class SyncDiagramElement : DiagramElement
 		set => _clearSockets.Value = value;
 	}
 
+	private readonly DiagramElementParam<TimeSpan> _timeout;
+
+	/// <summary>
+	/// Maximum event-time delay after the end of an incomplete interval.
+	/// Zero keeps the interval pending until its missing values arrive.
+	/// </summary>
+	public TimeSpan Timeout
+	{
+		get => _timeout.Value;
+		set => _timeout.Value = value;
+	}
+
 	/// <summary>
 	/// Initializes a new instance of the <see cref="SyncDiagramElement"/>.
 	/// </summary>
@@ -146,6 +158,11 @@ public class SyncDiagramElement : DiagramElement
 		_clearSockets = AddParam(nameof(ClearSockets), true)
 			.SetBasic(true)
 			.SetDisplay(LocalizedStrings.Sync, LocalizedStrings.ClearItems, LocalizedStrings.ClearItems, 56);
+
+		_timeout = AddParam(nameof(Timeout), TimeSpan.Zero)
+			.SetBasic(true)
+			.SetDisplay(LocalizedStrings.Sync, LocalizedStrings.TimeOut, LocalizedStrings.TimeOut, 57)
+			.SetOnValueChangingHandler((_, value) => ArgumentOutOfRangeException.ThrowIfLessThan(value, TimeSpan.Zero));
 	}
 
 	/// <inheritdoc />
@@ -193,6 +210,21 @@ public class SyncDiagramElement : DiagramElement
 		var output = _map[value.Socket];
 
 		var time = value.Time;
+
+		// Expire gaps before the incoming value can replace one side of a queued pair.
+		if (Timeout > TimeSpan.Zero)
+		{
+			while (_ranges.Count > 0)
+			{
+				var elapsed = time - _ranges.Keys[0];
+
+				if (elapsed < Interval || elapsed - Interval < Timeout)
+					break;
+
+				_ranges.RemoveAt(0);
+				ProcessRangesIfPossible();
+			}
+		}
 
 		if (TryGetOrCreateRange(time) is not RangeData range)
 			return;

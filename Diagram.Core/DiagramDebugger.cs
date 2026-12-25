@@ -410,7 +410,7 @@ public class DiagramDebugger : Disposable, IDebugger
 					elements = composition.Elements;
 			}
 
-			var socket = element?.InputSockets.FindById(socketId) ?? element?.OutputSockets.FindById(socketId);
+			var socket = element?.FindSocket(socketId, breakPoint.GetValue<bool?>("IsInput"));
 
 			if (socket is null)
 				continue;
@@ -453,6 +453,7 @@ public class DiagramDebugger : Disposable, IDebugger
 			var breakpointStorage = await breakpoint.SaveAsync(cancellationToken);
 
 			breakpointStorage.SetValue("SocketId", breakpoint.Socket.Id);
+			breakpointStorage.SetValue("IsInput", breakpoint.Socket.IsInput);
 			breakpointStorage.SetValue("ElementIds", getElementIds(breakpoint.Socket.Parent));
 
 			breakpoints.Add(breakpointStorage);

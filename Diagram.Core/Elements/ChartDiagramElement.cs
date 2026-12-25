@@ -155,6 +155,7 @@ public abstract class ChartDiagramElement<TChartIndicatorElementWrapper> : Diagr
 
 			ChartElement = element;
 			IndicatorWrapper = wrapper;
+			UpdateName();
 
 			if (ChartElement is IChartIndicatorElement indElement)
 			{
@@ -196,7 +197,23 @@ public abstract class ChartDiagramElement<TChartIndicatorElementWrapper> : Diagr
 		}
 
 		private void OnElementPropertyChanging(object _, PropertyChangingEventArgs e) => (Parent as ChartDiagramElement<TChartIndicatorElementWrapper>)?.RaisePropertyChanging(e.PropertyName);
-		private void OnElementPropertyChanged(object _, PropertyChangedEventArgs e) => (Parent as ChartDiagramElement<TChartIndicatorElementWrapper>)?.RaisePropertyChanged(e.PropertyName);
+
+		private void OnElementPropertyChanged(object _, PropertyChangedEventArgs e)
+		{
+			if (e.PropertyName is null or "" or nameof(IChartElement.FullTitle))
+				UpdateName();
+
+			_parent.RaisePropertyChanged(e.PropertyName);
+		}
+
+		private string _defaultName;
+
+		private void UpdateName()
+		{
+			_defaultName ??= Name;
+			var title = ChartElement?.FullTitle;
+			Name = string.IsNullOrWhiteSpace(title) ? _defaultName : title;
+		}
 	}
 
 	// https://stocksharp.myjetbrains.com/youtrack/issue/DESIGNER-166/Strannosti-s-grafikom

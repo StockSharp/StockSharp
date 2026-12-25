@@ -711,6 +711,29 @@ public abstract class DiagramElement : BaseLogReceiver, INotifyPropertyChanging,
 		ProcessOutput?.Invoke(dsv);
 	}
 
+	// A breakpoint on an unwired output observes this event only. Flushing the graph
+	// would tick time sources and could change the signals being debugged.
+	private protected void RaiseOptionalOutput(DiagramSocket socket, DateTime time, object value)
+	{
+		if (socket.IsConnected)
+		{
+			RaiseProcessOutput(socket, time, value);
+			Strategy.Flush(time);
+		}
+		else if (socket.IsBreak && DebuggerSyncObject is { } debugger)
+		{
+			socket.Value = value;
+			try
+			{
+				debugger.TryWait(socket, false);
+			}
+			finally
+			{
+				socket.Value = null;
+			}
+		}
+	}
+
 	/// <summary>
 	/// Disabled value for <see cref="FlushPriority"/>.
 	/// </summary>

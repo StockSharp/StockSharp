@@ -2,11 +2,45 @@
 
 using Ecng.Reflection;
 
+using SmartFormat;
+using SmartFormat.Core.Extensions;
+
 /// <summary>
 /// Helpers.
 /// </summary>
 public static class CompositionHelper
 {
+	private sealed class TickSource : ISource
+	{
+		public bool TryEvaluateSelector(ISelectorInfo selector)
+		{
+			// ExecutionMessage implements both order and tick fields explicitly. Only a
+			// tick has the same unqualified names as the Trade socket in the converter.
+			if (selector.CurrentValue is not ExecutionMessage message || message.DataTypeEx != DataType.Ticks)
+				return false;
+
+			ITickTradeMessage tick = message;
+			switch (selector.SelectorText)
+			{
+				case nameof(tick.Price): selector.Result = tick.Price; break;
+				case nameof(tick.Volume): selector.Result = tick.Volume; break;
+				case nameof(tick.Id): selector.Result = tick.Id; break;
+				case nameof(tick.StringId): selector.Result = tick.StringId; break;
+				case nameof(tick.Status): selector.Result = tick.Status; break;
+				default: return false;
+			}
+
+			return true;
+		}
+	}
+
+	internal static SmartFormatter CreateDiagramFormatter()
+	{
+		var formatter = StringHelper.CreateSmartFormatterEx();
+		formatter.AddExtensions(new TickSource());
+		return formatter;
+	}
+
 	/// <summary>
 	/// Create a copy of the model.
 	/// </summary>
@@ -228,6 +262,32 @@ public static class CompositionHelper
 	public static DiagramSocket FindById(this IEnumerable<DiagramSocket> sockets, string id)
 	{
 		return sockets.FirstOrDefault(s => s.Id.EqualsIgnoreCase(id));
+	}
+
+	internal static DiagramSocket FindSocket(this DiagramElement element, string socketId, bool? isInput)
+		=> isInput switch
+		{
+			true => element.InputSockets.FindById(socketId),
+			false => element.OutputSockets.FindById(socketId),
+			// Breakpoints saved before socket direction was recorded used input-first lookup.
+			null => element.GetAllSockets().FindById(socketId),
+		};
+
+	/// <summary>Find the corresponding socket in another copy of the same composition.</summary>
+	/// <param name="composition">The copy to search.</param>
+	/// <param name="source">The socket in the original composition.</param>
+	/// <param name="socket">The socket on the same side of the matching element.</param>
+	/// <returns>Whether a matching socket was found.</returns>
+	public static bool TryGetMatchingSocket(this CompositionDiagramElement composition, DiagramSocket source, out DiagramSocket socket)
+	{
+		ArgumentNullException.ThrowIfNull(composition);
+		ArgumentNullException.ThrowIfNull(source);
+
+		socket = composition.TryGetElementById(source.Parent.Id, out var element)
+			? element.FindSocket(source.Id, source.IsInput)
+			: null;
+
+		return socket is not null;
 	}
 
 	internal static async ValueTask SafeGetValueAsync<T>(this SettingsStorage storage, string key, Func<T, Task> action, bool processNull = false)
@@ -504,7 +564,7 @@ public static class CompositionHelper
 		if (!composition.TryGetElementById(elementId, out var element))
 			return false;
 
-		socket = element.GetAllSockets().FirstOrDefault(s => s.Id.EqualsIgnoreCase(socketId));
+		socket = element.FindSocket(socketId, null);
 		return socket is not null;
 	}
 }

@@ -17,19 +17,7 @@ public class OrderRegisterDiagramElement : OrderRegisterBaseDiagramElement
 	private readonly DiagramSocket _volumeSocket;
 	private DiagramSocket _priceSocket;
 
-	private readonly DiagramSocket _orderSocket;
-	private readonly DiagramSocket _orderFailSocket;
-	private readonly DiagramSocket _tradeSocket;
-	private readonly DiagramSocket _orderCancelledSocket;
-	private readonly DiagramSocket _orderMatchedSocket;
-	private readonly DiagramSocket _orderFinishedSocket;
-
-	private bool _isOrderSocket;
-	private bool _isOrderFailSocket;
-	private bool _isTradeSocket;
-	private bool _isCancelledSocket;
-	private bool _isMatchedSocket;
-	private bool _isFinishedSocket;
+	private readonly OrderOutputs _outputs;
 
 	/// <inheritdoc />
 	public override Guid TypeId { get; } = "3038FF97-D9C6-4EF5-8A8B-280E4C754CB8".To<Guid>();
@@ -124,12 +112,7 @@ public class OrderRegisterDiagramElement : OrderRegisterBaseDiagramElement
 		_portfolioSocket	= AddInput(StaticSocketIds.Portfolio, LocalizedStrings.Portfolio, DiagramSocketType.Portfolio, index: 4);
 		_volumeSocket		= AddInput(StaticSocketIds.Volume, LocalizedStrings.Volume, DiagramSocketType.Unit, index: 3);
 
-		_orderSocket			= AddOutput(StaticSocketIds.Order, LocalizedStrings.Order, DiagramSocketType.Order);
-		_orderFailSocket		= AddOutput(StaticSocketIds.OrderFail, LocalizedStrings.OrderFail, DiagramSocketType.OrderFail);
-		_tradeSocket			= AddOutput(StaticSocketIds.MyTrade, LocalizedStrings.OwnTrade, DiagramSocketType.MyTrade);
-		_orderCancelledSocket	= AddOutput("Cancelled", LocalizedStrings.Cancel, DiagramSocketType.Order, isDynamic: false);
-		_orderMatchedSocket		= AddOutput("Matched", LocalizedStrings.Match, DiagramSocketType.Order, isDynamic: false);
-		_orderFinishedSocket	= AddOutput("Finished", LocalizedStrings.Finished, DiagramSocketType.Order, isDynamic: false);
+		_outputs = new(this, StaticSocketIds.Order);
 
 		_direction = AddParam(nameof(Direction), Sides.Buy)
 			.SetBasic(true)
@@ -164,23 +147,7 @@ public class OrderRegisterDiagramElement : OrderRegisterBaseDiagramElement
 		if (!IsMarket && _priceSocket?.IsConnected != true)
 			throw new InvalidOperationException(LocalizedStrings.OrderPriceNotSpecified);
 
-		_isOrderSocket		= _orderSocket.IsConnected;
-		_isOrderFailSocket	= _orderFailSocket.IsConnected;
-		_isTradeSocket		= _tradeSocket.IsConnected;
-		_isCancelledSocket	= _orderCancelledSocket.IsConnected;
-		_isMatchedSocket	= _orderMatchedSocket.IsConnected;
-		_isFinishedSocket	= _orderFinishedSocket.IsConnected;
-
 		base.OnPrepare();
-	}
-
-	/// <inheritdoc/>
-	protected override void OnReseted()
-	{
-		base.OnReseted();
-
-		_isOrderSocket = _isOrderFailSocket = _isTradeSocket =
-		_isCancelledSocket = _isMatchedSocket = _isFinishedSocket = default;
 	}
 
 	/// <inheritdoc />
@@ -263,92 +230,7 @@ public class OrderRegisterDiagramElement : OrderRegisterBaseDiagramElement
 			order.Price = price.Value;
 		}
 
-		if (_isOrderSocket)
-		{
-			order
-				.WhenRegistered(Strategy)
-				.Do(ord =>
-				{
-					RaiseProcessOutput(_orderSocket, ord.ServerTime, ord);
-					Strategy.Flush(ord);
-				})
-				.Apply(Strategy);
-		}
-		
-		if (_isOrderFailSocket || _isFinishedSocket)
-		{
-			order
-				.WhenRegisterFailed(Strategy)
-				.Do(fail =>
-				{
-					if (_isOrderFailSocket)
-					{
-						RaiseProcessOutput(_orderFailSocket, fail.ServerTime, fail);
-						Strategy.Flush(fail);
-					}
-
-					if (_isFinishedSocket)
-					{
-						RaiseProcessOutput(_orderFinishedSocket, fail.ServerTime, order);
-						Strategy.Flush(fail);
-					}
-				})
-				.Apply(Strategy);
-		}
-		
-		if (_isTradeSocket || _isMatchedSocket || _isFinishedSocket)
-		{
-			order
-				.WhenNewTrade(Strategy)
-				.Do(trade =>
-				{
-					if (_isTradeSocket)
-					{
-						RaiseProcessOutput(_tradeSocket, trade.Trade.ServerTime, trade);
-						Strategy.Flush(trade.Trade);
-					}
-
-					if ((_isMatchedSocket || _isFinishedSocket) && trade.Order.IsMatched())
-					{
-						if (_isMatchedSocket)
-						{
-							RaiseProcessOutput(_orderMatchedSocket, trade.Trade.ServerTime, order);
-							Strategy.Flush(trade.Trade);
-						}
-
-						if (_isFinishedSocket)
-						{
-							RaiseProcessOutput(_orderFinishedSocket, trade.Trade.ServerTime, order);
-							Strategy.Flush(trade.Trade);
-						}
-					}
-				})
-				.Apply(Strategy);
-		}
-
-		if (_isCancelledSocket || _isFinishedSocket)
-		{
-			order
-				.WhenCanceled(Strategy)
-				.Do(o =>
-				{
-					var time = o.CancelledTime ?? Strategy.CurrentTime;
-
-					if (_isCancelledSocket)
-					{
-						RaiseProcessOutput(_orderCancelledSocket, time, o);
-						Strategy.Flush(time);
-					}
-					
-					if (_isFinishedSocket)
-					{
-						RaiseProcessOutput(_orderFinishedSocket, time, o);
-						Strategy.Flush(time);
-					}
-				})
-				.Apply(Strategy);
-		}
-
+		_outputs.Track(order);
 		Strategy.RegisterOrder(order);
 	}
 

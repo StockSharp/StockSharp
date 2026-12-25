@@ -262,7 +262,7 @@ public class CompositionDiagramElement : DiagramElement
 	public override bool IsUndoRedoing => Model?.UndoManager?.IsUndoingRedoing == true;
 
 	/// <inheritdoc/>
-	public override bool HasUndoManager => Model?.UndoManager != null;
+	public override bool HasUndoManager => Model is { UndoManager: not null, IsUndoManagerSuspended: false };
 
 	private DiagramStrategy _strategy;
 
