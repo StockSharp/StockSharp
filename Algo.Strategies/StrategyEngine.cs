@@ -269,13 +269,15 @@ public class StrategyEngine
 
 			default:
 			{
-				if (message is CandleMessage candleMsg)
-				{
-					_pnlManager.ProcessMessage(message);
-					CurrentPriceUpdated?.Invoke(candleMsg.SecurityId, candleMsg.ClosePrice, candleMsg.OpenTime, candleMsg.LocalTime);
-				}
+				if (message is not CandleMessage candleMsg)
+					return;
 
-				return;
+				_pnlManager.ProcessMessage(message);
+				CurrentPriceUpdated?.Invoke(candleMsg.SecurityId, candleMsg.ClosePrice, candleMsg.OpenTime, candleMsg.LocalTime);
+
+				// Candle open time identifies the bar, not when this price became available.
+				msgTime = _host.CurrentTime;
+				break;
 			}
 		}
 

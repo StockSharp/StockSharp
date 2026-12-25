@@ -6,6 +6,26 @@ using StockSharp.Algo.Positions;
 public class PositionTests : BaseTestClass
 {
 	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public void ClonePreservesPositionUpdateTimes(bool portfolio)
+	{
+		var time = new DateTime(2021, 12, 2, 7, 1, 0, DateTimeKind.Utc);
+		Position position = portfolio ? new Portfolio { Name = "P" } : new Position();
+		position.CurrentValue = 3m;
+		position.ServerTime = time;
+		position.LocalTime = time.AddMilliseconds(10);
+
+		var copy = position.Clone();
+		position.CurrentValue = 0m;
+		position.ServerTime = position.LocalTime = time.AddMinutes(4);
+
+		AreEqual(time, copy.ServerTime);
+		AreEqual(time.AddMilliseconds(10), copy.LocalTime);
+		AreEqual(3m, copy.CurrentValue);
+	}
+
+	[TestMethod]
 	public void UpdateByOrders()
 	{
 		var secId = Helper.CreateSecurityId();

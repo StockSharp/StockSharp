@@ -918,6 +918,52 @@ public class StrategyDecomposedEquivalenceTests : BaseTestClass
 		Console.WriteLine("Message processing equivalence OK");
 	}
 
+	[TestMethod]
+	[DataRow(2, 7, true)]   // 10:00 on the board, the first minute of the regular session.
+	[DataRow(2, 16, false)] // 19:00, already closed.
+	[DataRow(3, 10, true)]  // Short session until 14:00.
+	[DataRow(3, 12, false)]
+	[DataRow(3, 22, true)]  // The board is already in Saturday's overnight session.
+	[DataRow(6, 12, false)] // Monday is a holiday.
+	[DataRow(7, 7, false)]  // The recurring Tuesday session opens an hour later.
+	[DataRow(7, 8, true)]
+	public void Strategy_PnLRefresh_FollowsBoardSession(int day, int utcHour, bool expected)
+	{
+		static Range<TimeSpan> Session(int start, int end)
+			=> new(TimeSpan.FromHours(start), TimeSpan.FromHours(end));
+
+		var board = new ExchangeBoard
+		{
+			Code = "SESSION",
+			Exchange = new Exchange { Name = "EX" },
+			TimeZone = TimeZoneInfo.CreateCustomTimeZone("UTC+3", TimeSpan.FromHours(3), "UTC+3", "UTC+3"),
+			WorkingTime = new()
+			{
+				IsEnabled = true,
+				Periods =
+				[
+					new()
+					{
+						Till = new DateTime(2021, 12, 31),
+						Times = [Session(10, 18)],
+						SpecialDays = { [DayOfWeek.Tuesday] = [Session(11, 18)] },
+					}
+				],
+				SpecialDays =
+				{
+					[new DateTime(2021, 12, 3)] = [Session(10, 14)],
+					[new DateTime(2021, 12, 4)] = [Session(0, 2)],
+					[new DateTime(2021, 12, 6)] = [],
+				},
+			},
+		};
+
+		using var strategy = new TestStrategy { Security = new Security { Id = "S@SESSION", Board = board } };
+		IStrategyHost host = strategy;
+		var utc = new DateTime(2021, 12, day, utcHour, 0, 0, DateTimeKind.Utc);
+		AreEqual(expected, host.CanRefreshPnL(utc));
+	}
+
 	/// <summary>
 	/// Deterministic contract test (no history) for the PnL-refresh throttling that
 	/// <see cref="StrategyEngine"/> performs (StrategyEngine.cs:189-194): a refresh

@@ -5,6 +5,7 @@ using System.Runtime.Loader;
 
 using StockSharp.Algo.Candles.Patterns;
 using StockSharp.Algo.Derivatives;
+using StockSharp.Algo.Testing;
 using StockSharp.Charting;
 using StockSharp.Diagram;
 using StockSharp.Diagram.Elements;
@@ -3001,6 +3002,41 @@ public class DiagramStrategyRoundTripTests : BaseTestClass
 	#endregion
 
 	#region A working time element
+
+	[TestMethod]
+	public async Task DiagramClockStartsOnTheReplayTimelineBeforeTheFirstMarketMessage()
+	{
+		var start = new DateTime(2021, 12, 2, 7, 5, 0, DateTimeKind.Utc);
+		var security = Helper.CreateSecurity();
+		var portfolio = Helper.CreatePortfolio();
+		using var connector = new HistoryEmulationConnector([security], [portfolio]);
+		connector.HistoryMessageAdapter.StartDate = start;
+		connector.HistoryMessageAdapter.StopDate = start.AddDays(1);
+
+		var graph = new Graph();
+		using var strategy = graph.Strategy;
+		strategy.Connector = connector;
+		strategy.Security = security;
+		strategy.Portfolio = portfolio;
+		var times = new RecordingDiagramElement();
+		var flags = new RecordingDiagramElement();
+		var clock = graph.Add(new TimeDiagramElement());
+		var hours = graph.Add(new TimeCheckDiagramElement { TimeBegin = start.TimeOfDay, TimeEnd = start.TimeOfDay });
+		graph.Link(clock, SocketId(StaticSocketIds.Output), graph.Add(times), SocketId(StaticSocketIds.Input));
+		graph.Link(clock, SocketId(StaticSocketIds.Output), hours, SocketId(StaticSocketIds.Time));
+		graph.Link(hours, SocketId(StaticSocketIds.Output), graph.Add(flags), SocketId(StaticSocketIds.Input));
+
+		await strategy.StartAsync(CancellationToken);
+		await strategy.Engine.OnMessageAsync(new StrategyEngine.StrategyStateMessage(ProcessStates.Started), CancellationToken);
+
+		AreEqual(start, times.Received.Single().GetValue<DateTime>());
+		AreEqual(start, times.Received.Single().Time);
+		IsTrue(flags.Received.Single().GetValue<bool>());
+		strategy.Flush(start.AddMinutes(1));
+		AreEqual(start.AddMinutes(1), times.Received[1].GetValue<DateTime>());
+		IsFalse(flags.Received[1].GetValue<bool>());
+		await strategy.StopAsync(CancellationToken);
+	}
 
 	/// <summary>
 	/// The element is how a diagram stops trading out of hours, and out of hours is decided by the moment

@@ -4,6 +4,7 @@ using StockSharp.Algo.PnL;
 using StockSharp.Algo.Risk;
 using StockSharp.Algo.Statistics;
 using StockSharp.Algo.Strategies.Protective;
+using StockSharp.Algo.Testing;
 
 /// <summary>
 /// The base class for all trade strategies.
@@ -23,10 +24,7 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 	private readonly Action<MyTrade> _beforeTradeProcessing;
 	private readonly Dictionary<(SecurityId secId, string pfName), decimal> _positions = [];
 	private string _idStr;
-	private BoardMessage _boardMsg;
 	private Subscription _portfolioLookup;
-	private DateTime _prevTradeDate;
-	private bool _isPrevDateTradable;
 	private DateTime _firstOrderTime;
 	private DateTime _lastOrderTime;
 	private TimeSpan _maxOrdersKeepTime = TimeSpan.FromTicks((long)(TimeSpan.TicksPerDay * 1.5));
@@ -1271,10 +1269,7 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 
 		_pendingOwnOrders.Clear();
 		_ordersAdjustedByTrade.Clear();
-		_boardMsg = default;
 		_portfolioLookup = default;
-		_prevTradeDate = default;
-		_isPrevDateTradable = default;
 		_firstOrderTime = default;
 		_lastOrderTime = default;
 		_maxOrdersKeepTime = TimeSpan.FromTicks((long)(OrdersKeepTime.Ticks * 1.5));
@@ -1477,8 +1472,19 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 				// throwing override does not escape the message loop and leave the strategy in Started.
 				try
 				{
-					await OnStartedAsync(StartedTime, cancellationToken).NoWait();
-					OnStarted2(StartedTime);
+					// Startup can emit trading signals before the first replay message sets the market clock.
+					var time = startedTime;
+
+					if (Connector is HistoryEmulationConnector history)
+					{
+						time = history.CurrentTime;
+
+						if (time == default)
+							time = history.HistoryMessageAdapter.StartDate;
+					}
+
+					await OnStartedAsync(time, cancellationToken).NoWait();
+					OnStarted2(time);
 
 					// What the indicators have to await is done here, before the first value reaches them.
 					foreach (var indicator in Indicators.ToArray())
@@ -1551,7 +1557,7 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 	/// The method is called when the strategy has entered the started state, before <see cref="OnStarted2"/>.
 	/// An exception stops the strategy the same way as one thrown from <see cref="OnStarted2"/>.
 	/// </summary>
-	/// <param name="time">The strategy start time.</param>
+	/// <param name="time">The strategy start time on the replay timeline during backtesting, or wall-clock time in live trading.</param>
 	/// <param name="cancellationToken">Cancellation token.</param>
 	/// <returns><see cref="ValueTask"/></returns>
 	protected virtual ValueTask OnStartedAsync(DateTime time, CancellationToken cancellationToken) => default;
@@ -1559,7 +1565,7 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 	/// <summary>
 	/// The method is called when the strategy has entered the started state.
 	/// </summary>
-	/// <param name="time">The strategy start time.</param>
+	/// <param name="time">The strategy start time on the replay timeline during backtesting, or wall-clock time in live trading.</param>
 	protected virtual void OnStarted2(DateTime time) { }
 
 	/// <summary>
@@ -2000,25 +2006,13 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 
 	bool IStrategyHost.CanRefreshPnL(DateTime time)
 	{
-		_boardMsg ??= Security?.Board?.ToMessage() ?? Portfolio?.Board?.ToMessage();
-
-		if (_boardMsg is null)
+		var board = Security?.Board ?? Portfolio?.Board;
+		if (board is null)
 			return true;
 
-		var date = time.Date;
-
-		if (date != _prevTradeDate)
-		{
-			_prevTradeDate = date;
-			_isPrevDateTradable = _boardMsg.IsWorkingDate(_prevTradeDate);
-		}
-
-		if (!_isPrevDateTradable)
-			return false;
-
-		var period = _boardMsg.WorkingTime.GetPeriod(date);
-
-		return period == null || period.Times.IsEmpty() || period.Times.Any(r => r.Contains(time.TimeOfDay));
+		// Strategy timestamps are UTC. Both the session and its calendar date belong to the board.
+		var localTime = time.To(TimeZoneInfo.Utc, board.TimeZone);
+		return board.WorkingTime.IsWorkingTime(localTime, out _, out _);
 	}
 
 	ValueTask IStrategyHost.SendOutMessageAsync(Message message, CancellationToken cancellationToken)

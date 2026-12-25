@@ -512,6 +512,41 @@ public class StrategyDecomposedTests : BaseTestClass
 	}
 
 	[TestMethod]
+	public async Task StrategyEngine_CandleOnlyFeedRefreshesPnLOnTheStrategyClock()
+	{
+		var now = new DateTime(2021, 12, 2, 7, 2, 0, DateTimeKind.Utc);
+		var host = new FakeHost { CurrentTime = now, HasPositions = true };
+		var engine = new StrategyEngine(host, new PnLManager()) { UnrealizedPnLInterval = TimeSpan.FromMinutes(1) };
+		var id = Helper.CreateSecurityId();
+		var samples = new List<(DateTime Time, decimal Price)>();
+		var price = 0m;
+		engine.CurrentPriceUpdated += (_, value, _, _) => price = value;
+		engine.PnLRefreshRequired += time => samples.Add((time, price));
+
+		ValueTask Mark(int seconds, decimal close, CandleStates state)
+		{
+			host.CurrentTime = now.AddSeconds(seconds);
+			return engine.OnMessageAsync(new TimeFrameCandleMessage
+			{
+				SecurityId = id,
+				OpenTime = now.AddMinutes(state == CandleStates.Active ? 0 : seconds / 60 - 1),
+				ClosePrice = close,
+				State = state,
+			}, CancellationToken);
+		}
+
+		await Mark(0, 324.91m, CandleStates.Finished);
+		await Mark(30, 325m, CandleStates.Active);
+		await Mark(60, 325.64m, CandleStates.Finished);
+		engine.UnrealizedPnLInterval = default;
+		await Mark(120, 325.83m, CandleStates.Finished);
+
+		AreEqual(2, samples.Count);
+		AreEqual((now, 324.91m), samples[0]);
+		AreEqual((now.AddMinutes(1), 325.64m), samples[1]);
+	}
+
+	[TestMethod]
 	public async Task StrategyEngine_OnMessage_CandleUpdates_CurrentPrice()
 	{
 		var host = new FakeHost();

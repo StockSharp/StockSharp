@@ -16,6 +16,19 @@ using DataType = StockSharp.Messages.DataType;
 [TestClass]
 public class MessageAdapterTests : BaseTestClass
 {
+	[TestMethod]
+	public void MessageDiagnosticsOmitMissingLocalTimeAndPreserveActualStamps()
+	{
+		var message = new SubscriptionResponseMessage { OriginalTransactionId = 24 };
+		var diagnostic = message.ToString();
+		IsTrue(diagnostic.Contains("24"));
+		IsFalse(diagnostic.Contains("T(L)="));
+		AreEqual(default(DateTime), message.LocalTime);
+
+		message.LocalTime = new DateTime(2026, 12, 25, 16, 20, 45, 237, DateTimeKind.Utc);
+		IsTrue(message.ToString().Contains($"T(L)={message.LocalTime:yyyy/MM/dd HH:mm:ss.fff}"));
+	}
+
 	// An adapter with no trading system behind it: it writes down what it was asked to do, so a test
 	// can tell "the adapter refused" from "the adapter went and did it".
 	private sealed class TestAdapter : MessageAdapter

@@ -773,8 +773,8 @@ public class Position : NotifiableObject, ILocalTimeMessage, IServerTimeMessage
 		destination.Currency = Currency;
 		destination.ExpirationDate = ExpirationDate;
 		destination.ClientCode = ClientCode;
-		//destination.ServerTime = ServerTime;
-		//destination.LocalTime = LocalTime;
+		destination.ServerTime = ServerTime;
+		destination.LocalTime = LocalTime;
 
 		destination.Portfolio = Portfolio;
 		destination.Security = Security;

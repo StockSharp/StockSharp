@@ -103,7 +103,10 @@ public abstract class Message : Cloneable<Message>, IMessage
 	/// <inheritdoc />
 	public override string ToString()
 	{
-		var str = Type + $",T(L)={LocalTime:yyyy/MM/dd HH:mm:ss.fff}";
+		var str = Type.ToString();
+
+		if (LocalTime != default)
+			str += $",T(L)={LocalTime:yyyy/MM/dd HH:mm:ss.fff}";
 
 		if (BackMode != default)
 			str += $",Back={BackMode}";
