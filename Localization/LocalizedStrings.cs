@@ -191,6 +191,10 @@ public static partial class LocalizedStrings
 	/// </summary>
 	public static IEnumerable<string> LangCodes => _translations.Keys;
 
+	/// <summary>Checks an existing caption against the translations of one specific resource.</summary>
+	public static bool IsTranslation(string resourceId, string caption)
+		=> !resourceId.IsEmpty() && !caption.IsEmpty() && _translations.Values.Any(t => t.GetTextById(resourceId) == caption);
+
 	/// <summary>
 	/// Initialization error.
 	/// </summary>
@@ -278,10 +282,20 @@ public static partial class LocalizedStrings
 	}
 
 	/// <summary>
-	/// Get current culture info.
+	/// The active translation's culture. Partial translations without a culture keep the caller's formatting.
 	/// </summary>
 	public static CultureInfo CurrentCulture
-		=> CultureInfo.GetCultureInfo(CultureCode);
+	{
+		get
+		{
+			var translations = _translations;
+			var code = translations.TryGetValue(GetActiveLanguage(translations), out var language)
+				? language.GetTextById(CultureCodeKey)
+				: null;
+
+			return code.IsEmpty() ? CultureInfo.CurrentCulture : CultureInfo.GetCultureInfo(code);
+		}
+	}
 
 	/// <summary>
 	/// Get localized string.

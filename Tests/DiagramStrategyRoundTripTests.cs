@@ -2673,6 +2673,7 @@ public class DiagramStrategyRoundTripTests : BaseTestClass
 		Observe(upwards, 9m, 5m, _time.AddSeconds(3));
 
 		upwards.Signals.Received.Count.AssertEqual(1, "below, level, above is one move upwards and so one crossing");
+		upwards.Signals.Received[0].Time.AssertEqual(_time.AddSeconds(2), "reaching equality from below already crosses upwards");
 		upwards.Signals.Received[0].GetValue<bool>().AssertTrue("the first line ended above the second, so the crossing is an upward one");
 
 		var downwards = await StartCrossingGraph(CancellationToken);
@@ -2682,6 +2683,7 @@ public class DiagramStrategyRoundTripTests : BaseTestClass
 		Observe(downwards, 1m, 5m, _time.AddSeconds(3));
 
 		downwards.Signals.Received.Count.AssertEqual(1, "above, level, below is one move downwards and so one crossing");
+		downwards.Signals.Received[0].Time.AssertEqual(_time.AddSeconds(3), "from above, equality still belongs to the upper side");
 		downwards.Signals.Received[0].GetValue<bool>().AssertFalse("the first line ended below the second, so the crossing is a downward one");
 	}
 

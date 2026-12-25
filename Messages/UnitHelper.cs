@@ -1,5 +1,7 @@
 ﻿namespace StockSharp.Messages;
 
+using System.Globalization;
+
 /// <summary>
 /// Extension class for <see cref="Unit"/>.
 /// </summary>
@@ -51,10 +53,14 @@ public static class UnitHelper
 
 		var lastSymbol = str.Last();
 
-		if (char.IsDigit(lastSymbol))
-			return new(str.To<decimal>(), UnitTypes.Absolute);
+		// Unit text has no digit grouping. Treat a comma in a localized value as a
+		// decimal separator and reject mixed or repeated separators.
+		var absolute = char.IsDigit(lastSymbol);
+		var number = absolute ? str : str[..^1];
+		var value = decimal.Parse(number.Replace(',', '.'), NumberStyles.Number & ~NumberStyles.AllowThousands, CultureInfo.InvariantCulture);
 
-		var value = str.Substring(0, str.Length - 1).To<decimal>();
+		if (absolute)
+			return new(value, UnitTypes.Absolute);
 
 		var type = char.ToLowerInvariant(lastSymbol) switch
 		{

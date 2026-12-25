@@ -249,7 +249,7 @@ public abstract class DiagramElement : BaseLogReceiver, INotifyPropertyChanging,
 				{
 					if (v == INameEditorConstants.ResetName)
 					{
-						ElementName = defaultName;
+						ElementName = GetType().GetDisplayName();
 						CanAutoName = true;
 					}
 
@@ -301,8 +301,23 @@ public abstract class DiagramElement : BaseLogReceiver, INotifyPropertyChanging,
 		LocalizedStrings.ActiveLanguageChanged -= OnActiveLanguageChanged;
 	}
 
+	/// <summary>
+	/// Refresh the generated caption after restoring settings or changing the display language.
+	/// </summary>
+	protected virtual void RefreshAutomaticName()
+	{
+		// Old diagrams store the translated caption in Name. Leave generated formulas and user titles intact.
+		if (!CanAutoName || GetType().GetAttribute<DisplayAttribute>() is not { } display || display.ResourceType != typeof(LocalizedStrings))
+			return;
+
+		var caption = display.GetName();
+		if (Name != caption && LocalizedStrings.IsTranslation(display.Name, Name))
+			Name = caption;
+	}
+
 	private void OnActiveLanguageChanged()
 	{
+		RefreshAutomaticName();
 		Description = GetDescription();
 		Category = GetCategory();
 
@@ -1373,7 +1388,9 @@ public abstract class DiagramElement : BaseLogReceiver, INotifyPropertyChanging,
 				}
 			}
 
-			if (!CanAutoName)
+			if (CanAutoName)
+				RefreshAutomaticName();
+			else
 				ElementName = Name;
 		}
 		finally
@@ -1445,7 +1462,9 @@ public abstract class DiagramElement : BaseLogReceiver, INotifyPropertyChanging,
 				}
 			});
 
-			if (!CanAutoName)
+			if (CanAutoName)
+				RefreshAutomaticName();
+			else
 				ElementName = Name;
 		}
 		finally

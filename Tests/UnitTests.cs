@@ -11,6 +11,20 @@ using StockSharp.Messages;
 public class UnitTests : BaseTestClass
 {
 	[TestMethod]
+	[DataRow("1,0", "1")]
+	[DataRow("0,1%", "0.1%")]
+	[DataRow("-1,25", "-1.25")]
+	public void FractionalUnitsDoNotTreatTheDecimalSeparatorAsGrouping(string localized, string invariant)
+		=> AreEqual(invariant.ToUnit(), localized.ToUnit());
+
+	[TestMethod]
+	[DataRow("1,2,3")]
+	[DataRow("1,234.56%")]
+	[DataRow("1.234,56")]
+	public void RejectAmbiguousUnitSeparators(string text)
+		=> Throws<FormatException>(() => text.ToUnit());
+
+	[TestMethod]
 	public void Parse()
 	{
 		//var security = Helper.CreateSecurity();

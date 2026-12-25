@@ -121,6 +121,33 @@ public class LocalizationTests : BaseTestClass
 	}
 
 	[TestMethod]
+	public void PartialLanguageKeepsTheCurrentFormatDuringAndAfterTheSwitch()
+	{
+		const string code = "qa-partial";
+		LocalizedStrings.AddLanguage(code, new Dictionary<string, string>
+		{
+			[LocalizedStrings.DirectionKey] = "Direction in a partial language",
+		});
+		var expected = CultureInfo.GetCultureInfo("ru-RU");
+		CultureInfo.CurrentCulture = expected;
+		CultureInfo observed = null;
+		void onChanged() => observed = LocalizedStrings.CurrentCulture;
+
+		LocalizedStrings.ActiveLanguageChanged += onChanged;
+		try
+		{
+			LocalizedStrings.ActiveLanguage = code;
+			AreEqual(expected, observed);
+			AreEqual(expected, LocalizedStrings.CurrentCulture);
+			AreEqual("Direction in a partial language", LocalizedStrings.Direction);
+		}
+		finally
+		{
+			LocalizedStrings.ActiveLanguageChanged -= onChanged;
+		}
+	}
+
+	[TestMethod]
 	public void EveryLanguageDistinguishesRefreshFromReset()
 	{
 		foreach (var dir in GetLangDirs())

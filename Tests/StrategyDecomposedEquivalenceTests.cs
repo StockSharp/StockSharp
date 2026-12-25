@@ -7,6 +7,7 @@ using StockSharp.Algo.Risk;
 using StockSharp.Algo.Statistics;
 using StockSharp.Algo.Testing;
 using StockSharp.Designer;
+using StockSharp.Localization;
 
 /// <summary>
 /// Equivalence tests: run a real backtest, then replay the same data
@@ -1293,6 +1294,34 @@ public class StrategyDecomposedEquivalenceTests : BaseTestClass
 
 		IsTrue(rule.ProcessedMessages.Count > 0,
 			"RiskManager.ProcessRules should be called when position changes");
+	}
+
+	[TestMethod]
+	public void Risk_OrderAtLimitReportsRuleAndActionDisplayNames()
+	{
+		var connector = CreateMockConnector();
+		using var strategy = new TestStrategy
+		{
+			Connector = connector.Object,
+			Security = CreateSecurity(),
+			Portfolio = CreatePortfolio(),
+		};
+
+		var rule = new RiskOrderVolumeRule { Volume = 3m, Action = RiskActions.StopTrading };
+		strategy.RiskManager.Rules.Add(rule);
+
+		var warnings = new List<string>();
+		strategy.Log += message =>
+		{
+			if (message.Level == LogLevels.Warning)
+				warnings.Add(message.Message);
+		};
+
+		strategy.RegisterOrder(strategy.CreateOrder(Sides.Buy, 100m, rule.Volume));
+
+		connector.Verify(c => c.RegisterOrder(It.IsAny<Order>()), Times.Never);
+		var expected = LocalizedStrings.ActivatingRiskRule.Put(LocalizedStrings.OrderVolume2, rule.Title, LocalizedStrings.StopTrading);
+		IsTrue(warnings.Contains(expected), string.Join(Environment.NewLine, warnings));
 	}
 
 	[TestMethod]

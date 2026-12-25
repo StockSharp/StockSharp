@@ -63,16 +63,21 @@ public class DelayDiagramElement : DiagramElement
 				if (newValue < 1)
 					throw new ArgumentOutOfRangeException(nameof(newValue), newValue, LocalizedStrings.InvalidValue);
 			})
-			.SetOnValueChangedHandler(v => SetElementName(LocalizedStrings.DelayParams.Put(v)));
+			.SetOnValueChangedHandler(UpdateCaption);
 
 		_isFinishedOnly = AddParam(nameof(IsFinishedOnly), true)
 			.SetBasic(true)
 			.SetDisplay(LocalizedStrings.Delay, LocalizedStrings.Finished, LocalizedStrings.ProcessOnlyFormed, 40);
 
-		SetElementName(LocalizedStrings.DelayParams.Put("N"));
-
 		ShowParameters = true;
+		UpdateCaption(N);
 	}
+
+	/// <inheritdoc />
+	protected override void RefreshAutomaticName() => UpdateCaption(N);
+
+	private void UpdateCaption(int count)
+		=> SetElementName($"{LocalizedStrings.Delay} ({count})");
 
 	/// <inheritdoc/>
 	protected override void OnReseted()

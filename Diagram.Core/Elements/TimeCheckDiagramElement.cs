@@ -23,7 +23,7 @@ public class TimeCheckDiagramElement : DiagramElement
 	private readonly DiagramElementParam<TimeSpan?> _timeBegin;
 
 	/// <summary>
-	/// Begin time.
+	/// Start of the interval in UTC, inclusive.
 	/// </summary>
 	public TimeSpan? TimeBegin
 	{
@@ -34,7 +34,7 @@ public class TimeCheckDiagramElement : DiagramElement
 	private readonly DiagramElementParam<TimeSpan?> _timeEnd;
 
 	/// <summary>
-	/// End time.
+	/// End of the interval in UTC, inclusive.
 	/// </summary>
 	public TimeSpan? TimeEnd
 	{
@@ -53,11 +53,11 @@ public class TimeCheckDiagramElement : DiagramElement
 
 		_timeBegin = AddParam(nameof(TimeBegin), (TimeSpan?)null)
 			.SetBasic(true)
-			.SetDisplay(LocalizedStrings.Time, LocalizedStrings.From, LocalizedStrings.WorkStartTime, 150);
+			.SetDisplay(LocalizedStrings.Time, $"{LocalizedStrings.From} (UTC)", LocalizedStrings.WorkStartTime, 150);
 
 		_timeEnd = AddParam(nameof(TimeEnd), (TimeSpan?)null)
 			.SetBasic(true)
-			.SetDisplay(LocalizedStrings.Time, LocalizedStrings.Until, LocalizedStrings.WorkEndTime, 151);
+			.SetDisplay(LocalizedStrings.Time, $"{LocalizedStrings.Until} (UTC)", LocalizedStrings.WorkEndTime, 151);
 	}
 
 	private void OnProcessTime(DiagramSocketValue value)

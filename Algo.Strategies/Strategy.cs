@@ -2034,7 +2034,7 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 			triggeredCnt++;
 
 			LogWarning(LocalizedStrings.ActivatingRiskRule,
-				rule.GetType().Name, rule.Title, rule.Action);
+				rule.GetType().GetDisplayName(), rule.Title, rule.Action.GetFieldDisplayName());
 
 			// Stop at the first triggered rule: perform its action and return it so the
 			// caller can veto the in-flight order. Further rules are not evaluated.

@@ -8,16 +8,18 @@ using System.Drawing;
 public class DiagramSocketType : Equatable<DiagramSocketType>, INotifyPropertyChanged, IAsyncPersistable
 {
 	private string _name = string.Empty;
+	private string _nameKey;
 
 	/// <summary>
 	/// The name of the connection type.
 	/// </summary>
 	public string Name
 	{
-		get => _name;
+		get => _nameKey is null ? _name : LocalizedStrings.GetString(_nameKey);
 		private set
 		{
 			_name = value ?? throw new ArgumentNullException(nameof(value));
+			_nameKey = null;
 			OnPropertyChanged(nameof(Name));
 		}
 	}
@@ -90,6 +92,14 @@ public class DiagramSocketType : Equatable<DiagramSocketType>, INotifyPropertyCh
 		return _allTypes.SafeAdd(name, s => new DiagramSocketType(typeof(T), name, color));
 	}
 
+	// Resolve built-in labels in the current language, keeping registration and persistence independent of subsequent language changes.
+	private static DiagramSocketType RegisterLocalized<T>(string nameKey, Color color)
+	{
+		var type = RegisterType<T>(LocalizedStrings.GetString(nameKey), color);
+		type._nameKey = nameKey;
+		return type;
+	}
+
 	#region INotifyPropertyChanged
 
 	/// <summary>
@@ -116,7 +126,7 @@ public class DiagramSocketType : Equatable<DiagramSocketType>, INotifyPropertyCh
 	/// <returns>Copy.</returns>
 	public override DiagramSocketType Clone()
 	{
-		return new DiagramSocketType(Type, Name, Color);
+		return new DiagramSocketType(Type, _name, Color) { _nameKey = _nameKey };
 	}
 
 	/// <summary>
@@ -157,7 +167,7 @@ public class DiagramSocketType : Equatable<DiagramSocketType>, INotifyPropertyCh
 	public Task SaveAsync(SettingsStorage storage, CancellationToken cancellationToken)
 	{
 		storage.SetValue(nameof(Type), Type.GetTypeName(false));
-		storage.SetValue(nameof(Name), Name);
+		storage.SetValue(nameof(Name), _name);
 		storage.SetValue(nameof(Color), Color);
 
 		return Task.CompletedTask;
@@ -171,127 +181,127 @@ public class DiagramSocketType : Equatable<DiagramSocketType>, INotifyPropertyCh
 	/// <summary>
 	/// Unknown data type.
 	/// </summary>
-	public static readonly DiagramSocketType Any = RegisterType<object>(LocalizedStrings.AnyData, Color.Black);
+	public static readonly DiagramSocketType Any = RegisterLocalized<object>(LocalizedStrings.AnyDataKey, Color.Black);
 
 	/// <summary>
 	/// Security.
 	/// </summary>
-	public static readonly DiagramSocketType Security = RegisterType<Security>(LocalizedStrings.Security, Color.DarkGreen);
+	public static readonly DiagramSocketType Security = RegisterLocalized<Security>(LocalizedStrings.SecurityKey, Color.DarkGreen);
 
 	/// <summary>
 	/// Market depth.
 	/// </summary>
-	public static readonly DiagramSocketType MarketDepth = RegisterType<IOrderBookMessage>(LocalizedStrings.MarketDepth, Color.DarkCyan);
+	public static readonly DiagramSocketType MarketDepth = RegisterLocalized<IOrderBookMessage>(LocalizedStrings.MarketDepthKey, Color.DarkCyan);
 
 	/// <summary>
 	/// Quote.
 	/// </summary>
-	public static readonly DiagramSocketType Quote = RegisterType<QuoteChange>(LocalizedStrings.Quote	, Color.Cyan);
+	public static readonly DiagramSocketType Quote = RegisterLocalized<QuoteChange>(LocalizedStrings.QuoteKey, Color.Cyan);
 
 	/// <summary>
 	/// Candle.
 	/// </summary>
-	public static readonly DiagramSocketType Candle = RegisterType<ICandleMessage>(LocalizedStrings.Candles, Color.OrangeRed);
+	public static readonly DiagramSocketType Candle = RegisterLocalized<ICandleMessage>(LocalizedStrings.CandlesKey, Color.OrangeRed);
 
 	/// <summary>
 	/// Indicator value.
 	/// </summary>
-	public static readonly DiagramSocketType IndicatorValue = RegisterType<IIndicatorValue>(LocalizedStrings.IndicatorValue, Color.DarkGoldenrod);
+	public static readonly DiagramSocketType IndicatorValue = RegisterLocalized<IIndicatorValue>(LocalizedStrings.IndicatorValueKey, Color.DarkGoldenrod);
 
 	/// <summary>
 	/// Order.
 	/// </summary>
-	public static readonly DiagramSocketType Order = RegisterType<Order>(LocalizedStrings.Order, Color.Olive);
+	public static readonly DiagramSocketType Order = RegisterLocalized<Order>(LocalizedStrings.OrderKey, Color.Olive);
 
 	/// <summary>
 	/// Order fail.
 	/// </summary>
-	public static readonly DiagramSocketType OrderFail = RegisterType<OrderFail>(LocalizedStrings.OrderFail, Color.PaleVioletRed);
+	public static readonly DiagramSocketType OrderFail = RegisterLocalized<OrderFail>(LocalizedStrings.OrderFailKey, Color.PaleVioletRed);
 
 	/// <summary>
 	/// Own trade.
 	/// </summary>
-	public static readonly DiagramSocketType MyTrade = RegisterType<MyTrade>(LocalizedStrings.OwnTrade, Color.DarkOliveGreen);
+	public static readonly DiagramSocketType MyTrade = RegisterLocalized<MyTrade>(LocalizedStrings.OwnTradeKey, Color.DarkOliveGreen);
 
 	/// <summary>
 	/// Flag.
 	/// </summary>
-	public static readonly DiagramSocketType Bool = RegisterType<bool>(LocalizedStrings.Flag, Color.DodgerBlue);
+	public static readonly DiagramSocketType Bool = RegisterLocalized<bool>(LocalizedStrings.FlagKey, Color.DodgerBlue);
 
 	/// <summary>
 	/// Numeric value.
 	/// </summary>
-	public static readonly DiagramSocketType Unit = RegisterType<Unit>(LocalizedStrings.NumericValue, Color.MediumSeaGreen);
+	public static readonly DiagramSocketType Unit = RegisterLocalized<Unit>(LocalizedStrings.NumericValueKey, Color.MediumSeaGreen);
 
 	/// <summary>
 	/// Comparable values.
 	/// </summary>
-	public static readonly DiagramSocketType Comparable = RegisterType<IComparable>(LocalizedStrings.Comparison, Color.DarkSlateBlue);
+	public static readonly DiagramSocketType Comparable = RegisterLocalized<IComparable>(LocalizedStrings.ComparisonKey, Color.DarkSlateBlue);
 
 	/// <summary>
 	/// Portfolio.
 	/// </summary>
-	public static readonly DiagramSocketType Portfolio = RegisterType<Portfolio>(LocalizedStrings.Portfolio, Color.Brown);
+	public static readonly DiagramSocketType Portfolio = RegisterLocalized<Portfolio>(LocalizedStrings.PortfolioKey, Color.Brown);
 
 	/// <summary>
 	/// Options.
 	/// </summary>
-	public static readonly DiagramSocketType Options = RegisterType<IEnumerable<Security>>(LocalizedStrings.Options, Color.DeepPink);
+	public static readonly DiagramSocketType Options = RegisterLocalized<IEnumerable<Security>>(LocalizedStrings.OptionsKey, Color.DeepPink);
 
 	/// <summary>
 	/// Side.
 	/// </summary>
-	public static readonly DiagramSocketType Side = RegisterType<Sides>(LocalizedStrings.Side, Color.Beige);
+	public static readonly DiagramSocketType Side = RegisterLocalized<Sides>(LocalizedStrings.SideKey, Color.Beige);
 
 	/// <summary>
 	/// Candle state.
 	/// </summary>
-	public static readonly DiagramSocketType CandleStates = RegisterType<CandleStates>(LocalizedStrings.CandleState, Color.OrangeRed);
+	public static readonly DiagramSocketType CandleStates = RegisterLocalized<CandleStates>(LocalizedStrings.CandleStateKey, Color.OrangeRed);
 
 	/// <summary>
 	/// Trade.
 	/// </summary>
-	public static readonly DiagramSocketType Trade = RegisterType<ITickTradeMessage>(LocalizedStrings.Trade, Color.DarkKhaki);
+	public static readonly DiagramSocketType Trade = RegisterLocalized<ITickTradeMessage>(LocalizedStrings.TradeKey, Color.DarkKhaki);
 
 	/// <summary>
 	/// Strategy.
 	/// </summary>
-	public static readonly DiagramSocketType Strategy = RegisterType<Strategy>(LocalizedStrings.Strategy, Color.DarkBlue);
+	public static readonly DiagramSocketType Strategy = RegisterLocalized<Strategy>(LocalizedStrings.StrategyKey, Color.DarkBlue);
 
 	/// <summary>
 	/// Strategy.
 	/// </summary>
-	public static readonly DiagramSocketType Date = RegisterType<DateTime>(LocalizedStrings.Date, Color.Chocolate);
+	public static readonly DiagramSocketType Date = RegisterLocalized<DateTime>(LocalizedStrings.DateKey, Color.Chocolate);
 
 	/// <summary>
 	/// Connector.
 	/// </summary>
-	public static readonly DiagramSocketType Time = RegisterType<TimeSpan>(LocalizedStrings.Time, Color.Coral);
+	public static readonly DiagramSocketType Time = RegisterLocalized<TimeSpan>(LocalizedStrings.TimeKey, Color.Coral);
 
 	/// <summary>
 	/// Position.
 	/// </summary>
-	public static readonly DiagramSocketType Position = RegisterType<Position>(LocalizedStrings.Position, Color.SaddleBrown);
+	public static readonly DiagramSocketType Position = RegisterLocalized<Position>(LocalizedStrings.PositionKey, Color.SaddleBrown);
 
 	/// <summary>
 	/// Order state.
 	/// </summary>
-	public static readonly DiagramSocketType OrderState = RegisterType<OrderStates>(LocalizedStrings.OrderState, Color.Chartreuse);
+	public static readonly DiagramSocketType OrderState = RegisterLocalized<OrderStates>(LocalizedStrings.OrderStateKey, Color.Chartreuse);
 
 	/// <summary>
 	/// Black scholes.
 	/// </summary>
-	public static readonly DiagramSocketType BlackScholes = RegisterType<IBlackScholes>(LocalizedStrings.BlackScholes, Color.Gainsboro);
+	public static readonly DiagramSocketType BlackScholes = RegisterLocalized<IBlackScholes>(LocalizedStrings.BlackScholesKey, Color.Gainsboro);
 
 	/// <summary>
 	/// Black scholes.
 	/// </summary>
-	public static readonly DiagramSocketType BasketBlackScholes = RegisterType<BasketBlackScholes>(LocalizedStrings.Basket, Color.Tan);
+	public static readonly DiagramSocketType BasketBlackScholes = RegisterLocalized<BasketBlackScholes>(LocalizedStrings.BasketKey, Color.Tan);
 
 	/// <summary>
 	/// Text string.
 	/// </summary>
-	public static readonly DiagramSocketType String = RegisterType<string>(LocalizedStrings.Text, Color.Purple);
+	public static readonly DiagramSocketType String = RegisterLocalized<string>(LocalizedStrings.TextKey, Color.Purple);
 
 	/// <summary>
 	/// Get <see cref="DiagramSocketType"/> for <see cref="System.Type"/>.

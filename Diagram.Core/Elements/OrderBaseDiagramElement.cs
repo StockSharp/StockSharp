@@ -13,7 +13,7 @@ public abstract class OrderBaseDiagramElement : DiagramElement
 		private readonly DiagramSocket _failed = owner.AddOutput(StaticSocketIds.OrderFail, LocalizedStrings.OrderFail, DiagramSocketType.OrderFail);
 		private readonly DiagramSocket _trade = owner.AddOutput(StaticSocketIds.MyTrade, LocalizedStrings.OwnTrade, DiagramSocketType.MyTrade);
 		private readonly DiagramSocket _cancelled = owner.AddOutput("Cancelled", LocalizedStrings.Cancel, DiagramSocketType.Order, isDynamic: false);
-		private readonly DiagramSocket _matched = owner.AddOutput("Matched", LocalizedStrings.Match, DiagramSocketType.Order, isDynamic: false);
+		private readonly DiagramSocket _matched = owner.AddOutput("Matched", LocalizedStrings.OrderFilled, DiagramSocketType.Order, isDynamic: false);
 		private readonly DiagramSocket _finished = owner.AddOutput("Finished", LocalizedStrings.Finished, DiagramSocketType.Order, isDynamic: false);
 
 		public void Track(Order order)

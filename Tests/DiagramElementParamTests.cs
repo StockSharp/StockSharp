@@ -10,6 +10,155 @@ using StockSharp.Localization;
 public class DiagramElementParamTests : BaseTestClass
 {
 	[TestMethod]
+	[DoNotParallelize]
+	public void FullFillOutputIsDistinctFromCompletionForBothOrderActions()
+	{
+		var language = LocalizedStrings.ActiveLanguage;
+		try
+		{
+			LocalizedStrings.ActiveLanguage = LocalizedStrings.EnCode;
+			using var register = new OrderRegisterDiagramElement();
+			using var replace = new OrderReplaceDiagramElement();
+			foreach (var element in new OrderBaseDiagramElement[] { register, replace })
+			{
+				var filled = element.OutputSockets.Single(s => s.Id == "Matched");
+				AreEqual("Fully filled", filled.Name);
+				AreEqual(DiagramSocketType.Order, filled.Type);
+				AreNotEqual(filled.Name, element.OutputSockets.Single(s => s.Id == "Finished").Name);
+			}
+		}
+		finally
+		{
+			LocalizedStrings.ActiveLanguage = language;
+		}
+	}
+
+	[TestMethod]
+	[DoNotParallelize]
+	public async Task SocketTypeNamesFollowLanguageWithoutRewritingSavedLabels()
+	{
+		const string code = "q8";
+		var previous = LocalizedStrings.ActiveLanguage;
+		try
+		{
+			LocalizedStrings.ActiveLanguage = LocalizedStrings.EnCode;
+			var type = DiagramSocketType.Candle;
+			var copy = type.Clone();
+			var before = await type.SaveAsync(CancellationToken);
+			AreEqual(LocalizedStrings.Candles, type.Name);
+
+			LocalizedStrings.AddLanguage(code, new Dictionary<string, string>
+			{
+				{ LocalizedStrings.CultureCodeKey, "en-US" },
+				{ LocalizedStrings.CandlesKey, "Q candles" },
+				{ LocalizedStrings.SecurityKey, "Q instrument" },
+				{ LocalizedStrings.IndicatorValueKey, "Q indicator" },
+			});
+			LocalizedStrings.ActiveLanguage = code;
+			AreEqual("Q candles", LocalizedStrings.Candles);
+			AreEqual(LocalizedStrings.Candles, type.Name);
+			AreEqual(type.Name, copy.Name);
+			AreEqual(LocalizedStrings.Security, DiagramSocketType.Security.ToString());
+			AreEqual(LocalizedStrings.IndicatorValue, DiagramSocketType.IndicatorValue.Name);
+			AreEqual(before.GetValue<string>("Name"), (await type.SaveAsync(CancellationToken)).GetValue<string>("Name"));
+
+			before.Set("Name", "My candle type");
+			await copy.LoadAsync(before, CancellationToken);
+			LocalizedStrings.ActiveLanguage = LocalizedStrings.EnCode;
+			AreEqual("My candle type", copy.Name);
+			AreEqual(LocalizedStrings.Candles, type.Name);
+		}
+		finally
+		{
+			LocalizedStrings.ActiveLanguage = previous;
+			LocalizedStrings.RemoveLanguage(code);
+		}
+	}
+
+	[TestMethod]
+	[DoNotParallelize]
+	public async Task TradeSeriesKeepsCustomTitlesButTranslatesAutomaticTitlesAcrossSaveAndLoad()
+	{
+		const string code = "q7";
+		var previous = LocalizedStrings.ActiveLanguage;
+		try
+		{
+			LocalizedStrings.ActiveLanguage = LocalizedStrings.EnCode;
+			var original = LocalizedStrings.StrategyTrades;
+			using var auto = new StrategyTradesDiagramElement();
+			using var manual = new StrategyTradesDiagramElement();
+			manual.Parameters.Single(p => p.Name == "ElementName").Value = "Fills";
+			var saved = new SettingsStorage();
+			var named = new SettingsStorage();
+			await auto.SaveAsync(saved, CancellationToken);
+			await manual.SaveAsync(named, CancellationToken);
+			LocalizedStrings.AddLanguage(code, new Dictionary<string, string>
+			{
+				{ LocalizedStrings.CultureCodeKey, "en-US" },
+				{ LocalizedStrings.StrategyTradesKey, "Q trades" },
+			});
+			LocalizedStrings.ActiveLanguage = code;
+
+			using var loaded = new StrategyTradesDiagramElement();
+			await loaded.LoadAsync(saved, CancellationToken);
+			loaded.Name.AssertEqual("Q trades");
+			loaded.CanAutoName.AssertTrue();
+			auto.Name.AssertEqual(loaded.Name);
+
+			using var custom = new StrategyTradesDiagramElement();
+			await custom.LoadAsync(named, CancellationToken);
+			custom.Name.AssertEqual("Fills");
+			LocalizedStrings.ActiveLanguage = LocalizedStrings.EnCode;
+			loaded.Name.AssertEqual(original);
+			custom.Name.AssertEqual("Fills");
+		}
+		finally
+		{
+			LocalizedStrings.ActiveLanguage = previous;
+			LocalizedStrings.RemoveLanguage(code);
+		}
+	}
+
+	[TestMethod]
+	[DoNotParallelize]
+	public async Task DelayCaptionShowsTheEffectiveCountAndKeepsManualNames()
+	{
+		const string code = "q9";
+		var previous = LocalizedStrings.ActiveLanguage;
+		try
+		{
+			LocalizedStrings.ActiveLanguage = LocalizedStrings.EnCode;
+			using var delay = new DelayDiagramElement();
+			AreEqual($"{LocalizedStrings.Delay} (3)", delay.Name);
+			delay.N = 2;
+			AreEqual($"{LocalizedStrings.Delay} (2)", delay.Name);
+			var settings = await delay.SaveAsync(CancellationToken);
+			delay.Parameters.Single(p => p.Name == "ElementName").Value = "Confirm";
+			delay.N = 1;
+
+			LocalizedStrings.AddLanguage(code, new Dictionary<string, string>
+			{
+				{ LocalizedStrings.CultureCodeKey, "en-US" },
+				{ LocalizedStrings.DelayKey, "Wait" },
+			});
+			LocalizedStrings.ActiveLanguage = code;
+
+			using var restored = new DelayDiagramElement();
+			await restored.LoadAsync(settings, CancellationToken);
+			AreEqual("Wait (2)", restored.Name);
+			AreEqual("Confirm", delay.Name);
+			LocalizedStrings.ActiveLanguage = LocalizedStrings.EnCode;
+			AreEqual($"{LocalizedStrings.Delay} (2)", restored.Name);
+			AreEqual("Confirm", delay.Name);
+		}
+		finally
+		{
+			LocalizedStrings.ActiveLanguage = previous;
+			LocalizedStrings.RemoveLanguage(code);
+		}
+	}
+
+	[TestMethod]
 	public void EditingAnIndicatorPreservesBindingsAndDoesNotShareThePickerWithAnotherElement()
 	{
 		using var type = new IndicatorType(typeof(SimpleMovingAverage));
@@ -45,6 +194,15 @@ public class DiagramElementParamTests : BaseTestClass
 		AreEqual(7, actual.Average.Length);
 		AreEqual(9, actual.Signal.Length);
 		AreNotSame(edited, actual);
+	}
+
+	[TestMethod]
+	public void WorkingHoursIdentifyTheTimeZoneOfBothBounds()
+	{
+		using var hours = new TimeCheckDiagramElement();
+		string Caption(string name) => hours.Parameters.Single(param => param.Name == name).Attributes.OfType<DisplayAttribute>().Single().GetName();
+		AreEqual($"{LocalizedStrings.From} (UTC)", Caption(nameof(hours.TimeBegin)));
+		AreEqual($"{LocalizedStrings.Until} (UTC)", Caption(nameof(hours.TimeEnd)));
 	}
 
 	[TestMethod]

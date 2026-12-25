@@ -636,4 +636,124 @@ partial class LocalizedStrings
 	/// 
 	/// </summary>
 	public static string MarketMakerOrderDot => AppendDot(MarketMakerOrder);
+
+	/// <inheritdoc cref="AccessToken"/>
+	public static string AccessTokenDot => AppendDot(AccessToken);
+
+	/// <inheritdoc cref="Account"/>
+	public static string AccountDot => AppendDot(Account);
+
+	/// <inheritdoc cref="AccountId"/>
+	public static string AccountIdDot => AppendDot(AccountId);
+
+	/// <inheritdoc cref="AppId"/>
+	public static string AppIdDot => AppendDot(AppId);
+
+	/// <inheritdoc cref="AppVersion"/>
+	public static string AppVersionDot => AppendDot(AppVersion);
+
+	/// <inheritdoc cref="Authorization"/>
+	public static string AuthorizationDot => AppendDot(Authorization);
+
+	/// <inheritdoc cref="Broker"/>
+	public static string BrokerDot => AppendDot(Broker);
+
+	/// <inheritdoc cref="Category"/>
+	public static string CategoryDot => AppendDot(Category);
+
+	/// <inheritdoc cref="Code"/>
+	public static string CodeDot => AppendDot(Code);
+
+	/// <inheritdoc cref="Commodity"/>
+	public static string CommodityDot => AppendDot(Commodity);
+
+	/// <inheritdoc cref="DefaultRoute"/>
+	public static string DefaultRouteDot => AppendDot(DefaultRoute);
+
+	/// <inheritdoc cref="Delay"/>
+	public static string DelayDot => AppendDot(Delay);
+
+	/// <inheritdoc cref="Demo"/>
+	public static string DemoDot => AppendDot(Demo);
+
+	/// <inheritdoc cref="DeviceId"/>
+	public static string DeviceIdDot => AppendDot(DeviceId);
+
+	/// <inheritdoc cref="Field"/>
+	public static string FieldDot => AppendDot(Field);
+
+	/// <inheritdoc cref="Greeks"/>
+	public static string GreeksDot => AppendDot(Greeks);
+
+	/// <inheritdoc cref="Interval"/>
+	public static string IntervalDot => AppendDot(Interval);
+
+	/// <inheritdoc cref="LookupLimit"/>
+	public static string LookupLimitDot => AppendDot(LookupLimit);
+
+	/// <inheritdoc cref="Mode"/>
+	public static string ModeDot => AppendDot(Mode);
+
+	/// <inheritdoc cref="Options"/>
+	public static string OptionsDot => AppendDot(Options);
+
+	/// <inheritdoc cref="Path"/>
+	public static string PathDot => AppendDot(Path);
+
+	/// <inheritdoc cref="PollingInterval"/>
+	public static string PollingIntervalDot => AppendDot(PollingInterval);
+
+	/// <inheritdoc cref="PremiumService"/>
+	public static string PremiumServiceDot => AppendDot(PremiumService);
+
+	/// <inheritdoc cref="Product"/>
+	public static string ProductDot => AppendDot(Product);
+
+	/// <inheritdoc cref="Protocol"/>
+	public static string ProtocolDot => AppendDot(Protocol);
+
+	/// <inheritdoc cref="Region"/>
+	public static string RegionDot => AppendDot(Region);
+
+	/// <inheritdoc cref="RestEndpoint"/>
+	public static string RestEndpointDot => AppendDot(RestEndpoint);
+
+	/// <inheritdoc cref="Scopes"/>
+	public static string ScopesDot => AppendDot(Scopes);
+
+	/// <inheritdoc cref="Secret"/>
+	public static string SecretDot => AppendDot(Secret);
+
+	/// <inheritdoc cref="SecurityType"/>
+	public static string SecurityTypeDot => AppendDot(SecurityType);
+
+	/// <inheritdoc cref="Server"/>
+	public static string ServerDot => AppendDot(Server);
+
+	/// <inheritdoc cref="Source"/>
+	public static string SourceDot => AppendDot(Source);
+
+	/// <inheritdoc cref="System"/>
+	public static string SystemDot => AppendDot(System);
+
+	/// <inheritdoc cref="TimeFrame"/>
+	public static string TimeFrameDot => AppendDot(TimeFrame);
+
+	/// <inheritdoc cref="TimeOut"/>
+	public static string TimeOutDot => AppendDot(TimeOut);
+
+	/// <inheritdoc cref="Transactions"/>
+	public static string TransactionsDot => AppendDot(Transactions);
+
+	/// <inheritdoc cref="Type"/>
+	public static string TypeDot => AppendDot(Type);
+
+	/// <inheritdoc cref="UserId"/>
+	public static string UserIdDot => AppendDot(UserId);
+
+	/// <inheritdoc cref="WebSocket"/>
+	public static string WebSocketDot => AppendDot(WebSocket);
+
+	/// <inheritdoc cref="WebSocketEndpoint"/>
+	public static string WebSocketEndpointDot => AppendDot(WebSocketEndpoint);
 }
