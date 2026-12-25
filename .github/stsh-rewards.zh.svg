@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="136" viewBox="0 0 840 136" role="img" aria-labelledby="title">
+  <title id="title">修复错误可获 100 STSH，改进功能可获 500 STSH，新增连接器可获 1,000 STSH</title>
+  <defs>
+    <linearGradient id="ink" x2="100%" y2="100%">
+      <stop stop-color="#292f3a"/>
+      <stop offset="1" stop-color="#141820"/>
+    </linearGradient>
+    <linearGradient id="red" x2="100%" y2="100%">
+      <stop stop-color="#eb342e"/>
+      <stop offset="1" stop-color="#b30920"/>
+    </linearGradient>
+  </defs>
+  <rect width="272" height="136" rx="14" fill="url(#ink)"/>
+  <rect x="284" width="272" height="136" rx="14" fill="url(#ink)"/>
+  <rect x="568" width="272" height="136" rx="14" fill="url(#red)"/>
+  <g fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" opacity=".22">
+    <path d="M225 33a11 11 0 0 1 22 0v9a11 11 0 0 1-22 0zM225 34h22m-11 0v18m-6-29-4-6m16 6 4-6m-21 15-7-5m7 11h-8m8 6-7 6m29-18 7-5m-7 11h8m-8 6 7 6"/>
+    <path d="m499 47 15-15 9 9 18-18m-14 0h14v14"/>
+    <path d="m800 21 7-7m3 17 7-7m-22-8 20 20m-18-18-6 6a11.3 11.3 0 0 0 16 16l6-6m-22 6-7 7"/>
+  </g>
+  <g fill="#fff" font-family="Arial, Helvetica, Liberation Sans, sans-serif">
+    <g font-size="54" font-weight="700">
+      <text x="24" y="70">100</text>
+      <text x="308" y="70">500</text>
+      <text x="592" y="70">1,000</text>
+    </g>
+    <g font-size="23" font-weight="700" fill="#ff9286" letter-spacing="1">
+      <text x="126" y="70">STSH</text>
+      <text x="410" y="70">STSH</text>
+      <text x="739" y="70" fill="#fff">STSH</text>
+    </g>
+    <g font-size="27" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif">
+      <text x="25" y="111">修复错误</text>
+      <text x="309" y="111">改进功能</text>
+      <text x="593" y="111">新增连接器</text>
+    </g>
+  </g>
+</svg>

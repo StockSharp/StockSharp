@@ -1,15 +1,24 @@
 # Contributing to StockSharp
 
-If you find a bug, describe the input, what you expected and what actually happened. A short reproduction helps us verify the fix. For a change to the trading engine, a small sequence of market data and order messages often makes a good test.
-
-Open a pull request against `master`. Explain the change and include a regression test when possible. Tell us which tests you ran. Please keep account details and keys out of examples and logs.
-
 ## STSH rewards
 
-StockSharp reviews accepted contributions for [StockSharp Coin (STSH) rewards](https://stocksharp.com/en/stsh/). A bug fix can earn 100 STSH and a feature improvement can earn 500 STSH. New exchange connectors belong in [StockSharp/Connectors](https://github.com/StockSharp/Connectors).
+[![100 STSH for a bug fix, 500 STSH for an improvement, 1,000 STSH for a new connector](.github/stsh-rewards.svg)](https://stocksharp.com/en/stsh/)
 
-1. Save a wallet address you control on the Base network in your [StockSharp profile](https://stocksharp.com/en/profile/).
-2. Once your pull request is merged, email [info@stocksharp.com](mailto:info@stocksharp.com) from your registered address. Include the pull request URL and a short description of the result.
-3. We review the contribution and send any approved reward to your saved Base address.
+We review merged pull requests for [StockSharp Coin (STSH)](https://stocksharp.com/en/stsh/) rewards. For a new connector, submit your pull request to [StockSharp/Connectors](https://github.com/StockSharp/Connectors/blob/main/CONTRIBUTING.md).
 
-Keep wallet details out of the pull request. We will never ask for your private key or recovery phrase.
+### How to claim a reward
+
+1. **Save your wallet address.** Add an address you control on the Base network to your [StockSharp profile](https://stocksharp.com/en/profile/).
+2. **Send us the merged pull request.** Email [info@stocksharp.com](mailto:info@stocksharp.com) from your registered address. Include the pull request URL and a brief description of what changed.
+3. **Receive STSH on Base.** Once we approve the reward, we send it to the address in your profile.
+
+> [!IMPORTANT]
+> Keep your wallet address out of the pull request. We will never ask for your private key or recovery phrase.
+
+## Submitting a pull request
+
+Open a pull request against `master`. Explain what changed and which tests you ran.
+
+For a bug fix, include the input, the expected result and what actually happened. Add a regression test when possible. A short sequence of market data and order messages often makes a good test for a trading engine fix.
+
+Keep account details and keys out of examples and logs.

@@ -6,6 +6,12 @@
 
 ## <a href="https://doc.stocksharp.com/ru" style="margin-right:15px;"><img src="https://raw.githubusercontent.com/twitter/twemoji/master/assets/svg/1f4d6.svg" alt="Docs" height="40"/> Документация</a> <a href="https://stocksharp.com/ru/products/download/" style="margin-right:15px;"><img src="https://raw.githubusercontent.com/twitter/twemoji/master/assets/svg/1f4be.svg" alt="Download" height="40"/> Скачать</a> <a href="https://stocksharp.com/ru/chat/" style="margin-right:15px;"><img src="https://raw.githubusercontent.com/twitter/twemoji/master/assets/svg/1f4ac.svg" alt="Chat" height="40"/> Чат</a> <a href="https://vkvideo.ru/@stocksharp"><img src="https://raw.githubusercontent.com/edent/SuperTinyIcons/master/images/svg/youtube.svg" alt="Video" height="40"/> Видео</a>
 
+## Получайте STSH за вклад в StockSharp
+
+[![100 STSH за исправление бага, 500 STSH за доработку, 1 000 STSH за новый коннектор](.github/stsh-rewards.ru.svg)](CONTRIBUTING.md#stsh-rewards)
+
+**[Как получить награду →](CONTRIBUTING.md#stsh-rewards)** · [Что такое StockSharp Coin](https://stocksharp.com/ru/stsh/) · [Добавить коннектор](https://github.com/StockSharp/Connectors/blob/main/CONTRIBUTING.md)
+
 ## Введение ##
 
 **StockSharp** (кратко **S#**) – это **бесплатная** платформа для торговли на любых рынках мира (криптобиржи, американские, европейские, азиатские, российские биржи акций, фьючерсов, опционов, Биткоин, форекс и т.д.). Вы сможете торговать вручную или автоматически (алгоритмические торговые роботы, обычные или высокочастотные HFT).
