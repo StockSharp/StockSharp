@@ -130,7 +130,6 @@ public class HistoryEmulationConnector : BaseEmulationConnector
 
 		CurrentTimeChanged += OnCurrentTimeChanged;
 
-		SupportFilteredMarketDepth = false;
 		UpdatePortfolioByChange = false;
 		SupportBasketSecurities = true;
 

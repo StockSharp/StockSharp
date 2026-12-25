@@ -35,6 +35,7 @@ public class OptionsQuotingDiagramElement : OptionsBaseModelDiagramElement<IBlac
 	private readonly DiagramSocket _outputSocket;
 
 	private QuotingProcessor _processor;
+	private Subscription _prices;
 	private decimal? _volume;
 
 	/// <inheritdoc />
@@ -115,31 +116,44 @@ public class OptionsQuotingDiagramElement : OptionsBaseModelDiagramElement<IBlac
 
 	private void OnProcessVolume(DiagramSocketValue value)
 	{
-		_volume = value.GetValue<decimal>();
+		var volume = value.GetValue<decimal>();
+
+		if (_volume == volume)
+			return;
+
+		_volume = volume;
+		UpdateQuoting();
 	}
 
 	/// <inheritdoc />
 	protected override void ProcessModel(DiagramSocketValue value)
 	{
+		var previous = Model;
 		base.ProcessModel(value);
 
-		if (_volume is null)
+		if (!ReferenceEquals(previous, Model))
+			UpdateQuoting();
+	}
+
+	private void UpdateQuoting()
+	{
+		StopQuoting();
+
+		if (_volume is not > 0 || Model is null)
 			return;
 
-		if (Model is null && QuotingType == OptionsQuotingTypes.Volalitity)
-			return;
+		// The strategy can run on a future while the model prices one of its options.
+		if (Model is BasketBlackScholes || Model.Option is not { } option)
+			throw new InvalidOperationException(LocalizedStrings.SecurityNotSpecified);
 
 		IQuotingBehavior behavior = QuotingType switch
 		{
 			OptionsQuotingTypes.Volalitity => new VolatilityQuotingBehavior(new(Min ?? 0, Max ?? 100), Model),
-			OptionsQuotingTypes.TheorPrice => new TheorPriceQuotingBehavior(new(Min ?? 0, Max ?? decimal.MaxValue)),
+			OptionsQuotingTypes.TheorPrice => new TheorPriceQuotingBehavior(new(Min ?? Max ?? 0, Max ?? Min ?? 0)),
 			_ => throw new InvalidOperationException(QuotingType.ToString()),
 		};
 
-		// Dispose old processor before creating new one
-		OnProcessorFinished(true);
-
-		_processor = new(behavior, Strategy.Security, Strategy.Portfolio, QuotingSide, _volume.Value, Strategy.Volume, default, Strategy, Strategy, Strategy, Strategy, Strategy, Strategy.IsFormedAndOnlineAndAllowTrading, true, false)
+		_processor = new(behavior, option, Strategy.Portfolio, QuotingSide, _volume.Value, Strategy.Volume, default, Strategy, Strategy, Strategy, Strategy, Strategy, Strategy.IsFormedAndOnlineAndAllowTrading, true, false)
 		{
 			Parent = this
 		};
@@ -147,31 +161,59 @@ public class OptionsQuotingDiagramElement : OptionsBaseModelDiagramElement<IBlac
 		_processor.Finished += OnProcessorFinished;
 		_processor.OrderRegistered += OnProcessOrderRegistered;
 
-		_processor.Start();
+		try
+		{
+			var source = QuotingType == OptionsQuotingTypes.TheorPrice ? option : (Model as BlackScholes)?.UnderlyingAsset;
+			if (source is not null)
+			{
+				_prices = new(DataType.Level1, source);
+				Strategy.Subscribe(_prices);
+			}
+
+			_processor.Start();
+		}
+		catch
+		{
+			StopQuoting();
+			throw;
+		}
 	}
 
 	private void OnProcessorFinished(bool success)
-	{
-		_processor.Finished -= OnProcessorFinished;
-		_processor.OrderRegistered -= OnProcessOrderRegistered;
+		=> StopQuoting();
 
-		_processor.Dispose();
+	private void StopQuoting()
+	{
+		if (_processor is not { } processor)
+			return;
+
 		_processor = null;
+		processor.Finished -= OnProcessorFinished;
+		processor.OrderRegistered -= OnProcessOrderRegistered;
+		processor.Dispose();
+
+		if (_prices is { } prices)
+		{
+			_prices = null;
+			Strategy.UnSubscribe(prices);
+		}
 	}
 
 	private void OnProcessOrderRegistered(Order order)
 		=> RaiseProcessOutput(_outputSocket, order.ServerTime, order);
 
 	/// <inheritdoc />
+	protected override void OnStop()
+	{
+		StopQuoting();
+		base.OnStop();
+	}
+
+	/// <inheritdoc />
 	protected override void OnReseted()
 	{
-		base.OnReseted();
-
+		StopQuoting();
 		_volume = default;
-
-		if (_processor is null)
-			return;
-
-		OnProcessorFinished(true);
+		base.OnReseted();
 	}
 }

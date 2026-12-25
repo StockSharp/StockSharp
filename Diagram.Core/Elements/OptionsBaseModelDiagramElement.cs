@@ -43,3 +43,41 @@ public abstract class OptionsBaseModelDiagramElement<TModel> : DiagramElement
 	/// <param name="time">Time.</param>
 	protected virtual void ProcessModel(DateTime time) { }
 }
+
+internal sealed class OptionBasketSubscriptions(bool includeUnderlying)
+{
+	private readonly Dictionary<SecurityId, Subscription> _quotes = [];
+
+	public void Update(DiagramStrategy strategy, BasketBlackScholes basket)
+	{
+		// Both views need the option quotes. The position chart receives the asset price on its own input.
+		var required = new Dictionary<SecurityId, Security>();
+		if (basket is not null)
+		{
+			foreach (var model in basket.InnerModels.ToArray())
+			{
+				if (includeUnderlying && model.UnderlyingAsset is { } asset)
+					required.TryAdd(asset.ToSecurityId(), asset);
+
+				if (model.Option is { } option)
+					required.TryAdd(option.ToSecurityId(), option);
+			}
+		}
+
+		foreach (var id in _quotes.Keys.ToArray())
+		{
+			if (required.Remove(id))
+				continue;
+
+			strategy.UnSubscribe(_quotes[id]);
+			_quotes.Remove(id);
+		}
+
+		foreach (var (id, security) in required)
+		{
+			var subscription = new Subscription(DataType.Level1, security);
+			strategy.Subscribe(subscription);
+			_quotes.Add(id, subscription);
+		}
+	}
+}

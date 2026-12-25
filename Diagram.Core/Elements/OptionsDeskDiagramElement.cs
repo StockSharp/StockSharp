@@ -13,6 +13,7 @@
 public class OptionsDeskDiagramElement : OptionsBaseModelDiagramElement<BasketBlackScholes>
 {
 	private IOptionDesk _desk;
+	private readonly OptionBasketSubscriptions _quotes = new(includeUnderlying: true);
 
 	/// <inheritdoc />
 	public override Guid TypeId { get; } = "9B60EAA1-BEE4-4AB0-9FFA-FAA117623A60".To<Guid>();
@@ -36,6 +37,14 @@ public class OptionsDeskDiagramElement : OptionsBaseModelDiagramElement<BasketBl
 			return;
 
 		_desk.Model = Model;
+		_quotes.Update(Strategy, Model);
+	}
+
+	/// <inheritdoc />
+	protected override void OnStop()
+	{
+		_quotes.Update(Strategy, null);
+		base.OnStop();
 	}
 
 	/// <inheritdoc />
@@ -43,6 +52,7 @@ public class OptionsDeskDiagramElement : OptionsBaseModelDiagramElement<BasketBl
 	{
 		base.OnReseted();
 
+		_quotes.Update(Strategy, null);
 		_desk = default;
 	}
 

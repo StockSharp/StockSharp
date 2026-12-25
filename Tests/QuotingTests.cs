@@ -481,6 +481,38 @@ public class QuotingTests : BaseTestClass
 	}
 
 	[TestMethod]
+	public void VolatilityQuotesTheNearestTradableTickInsideTheModelRange()
+	{
+		var (data, model, _, security, _, _, _, _) = CreateContext();
+		security.PriceStep = 10m;
+		IQuotingBehavior behavior = new VolatilityQuotingBehavior(new(25m, 25.2m), model.Object);
+		var time = new DateTime(2025, 4, 1, 10, 0, 0, DateTimeKind.Utc);
+
+		decimal? Quote(decimal low, decimal high, decimal? current = null)
+		{
+			model.Setup(m => m.Premium(time, 0.25m, null)).Returns(low);
+			model.Setup(m => m.Premium(time, 0.252m, null)).Returns(high);
+			return behavior.NeedQuoting(security, data.Object, time, current, 1m, 1m, 5520m);
+		}
+
+		Quote(5088.044m, 5128.861m).AssertEqual(5110m);
+		Quote(5088.044m, 5128.861m, 5110m).AssertNull();
+		Quote(5114.07m, 5154.895m, 5110m).AssertEqual(5130m);
+		Quote(5112m, 5116m).AssertNull();
+		Quote(0m, 3m).AssertNull();
+	}
+
+	[TestMethod]
+	public void TheoreticalPriceOffsetsAreQuotedOnTheOptionPriceGrid()
+	{
+		var (data, _, _, security, _, _, _, _) = CreateContext();
+		security.PriceStep = 10m;
+		data.Setup(p => p.GetSecurityValue(security, Level1Fields.TheorPrice)).Returns(5700m);
+		IQuotingBehavior behavior = new TheorPriceQuotingBehavior(new(-24m, -8m));
+		behavior.NeedQuoting(security, data.Object, DateTime.UtcNow, null, null, 1m, 5520m).AssertEqual(5680m);
+	}
+
+	[TestMethod]
 	public void Volatility_NeedQuoting_PriceWithinRange_SameVolume_ReturnsNull()
 	{
 		// Arrange

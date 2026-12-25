@@ -110,9 +110,11 @@ public class BlackScholes : IBlackScholes
 		return DerivativesHelper.GetExpirationTimeLine(expTime.Value, currentTime);
 	}
 
-	// The moment the model takes the option to expire at: the one it was given, otherwise the option's own expiry - with the
-	// time of day the venue sent, or the board's expiry time for a date alone.
-	private DateTime? GetExpirationMoment()
+	/// <summary>
+	/// Gets the expiration instant used by this model, including the board time for a date-only option.
+	/// </summary>
+	/// <returns>The expiration time in UTC, or <see langword="null"/> when it is unknown.</returns>
+	public DateTime? GetExpirationMoment()
 	{
 		if (ExpirationTime is { } given)
 			return given;

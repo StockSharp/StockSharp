@@ -322,6 +322,23 @@ public class LastTradeQuotingBehavior(Unit bestPriceOffset) : IQuotingBehavior
 	}
 }
 
+internal static class OptionQuoteRange
+{
+	public static decimal? GetPrice(Security security, decimal min, decimal max, decimal? currentPrice, decimal? currentVolume, decimal newVolume)
+	{
+		if (currentPrice >= min && currentPrice <= max)
+			return currentVolume != newVolume ? currentPrice : null;
+
+		var price = min + (max - min) / 2;
+
+		if (security.PriceStep is decimal step && step > 0)
+			price = Math.Max(step, price.Round(step, null));
+
+		// An interval can contain no positive tick. Zero would be treated as a market order.
+		return price > 0 && price >= min && price <= max ? price : null;
+	}
+}
+
 /// <summary>
 /// Quoting behavior for options based on theoretical price with an offset range.
 /// </summary>
@@ -349,13 +366,7 @@ public class TheorPriceQuotingBehavior(Range<Unit> theorPriceOffset) : IQuotingB
 		var minOffset = (decimal)_theorPriceOffset.Min;
 		var maxOffset = (decimal)_theorPriceOffset.Max;
 
-		if (currentPrice == null || currentPrice < (tp.Value + minOffset) || currentPrice > (tp.Value + maxOffset))
-			return tp.Value + (decimal)(minOffset + _theorPriceOffset.Length / 2);
-
-		if (currentVolume != newVolume)
-			return currentPrice;
-
-		return null;
+		return OptionQuoteRange.GetPrice(security, tp.Value + minOffset, tp.Value + maxOffset, currentPrice, currentVolume, newVolume);
 	}
 }
 
@@ -389,13 +400,7 @@ public class VolatilityQuotingBehavior(Range<decimal> ivRange, IBlackScholes mod
 		if (maxPrice == null)
 			return null;
 
-		if (currentPrice == null || currentPrice < minPrice || currentPrice > maxPrice)
-			return (minPrice + maxPrice) / 2;
-
-		if (currentVolume != newVolume)
-			return currentPrice;
-
-		return null;
+		return OptionQuoteRange.GetPrice(security, minPrice.Value, maxPrice.Value, currentPrice, currentVolume, newVolume);
 	}
 }
 

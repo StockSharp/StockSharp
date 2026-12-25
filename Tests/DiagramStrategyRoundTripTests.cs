@@ -3872,6 +3872,12 @@ public class DiagramStrategyRoundTripTests : BaseTestClass
 
 	private sealed class SeenQuoting : OptionsQuotingDiagramElement
 	{
+		public void Volume(decimal value)
+		{
+			var input = InputSockets.Single(s => s.Id == StaticSocketIds.Volume.ToString());
+			input.Action(new DiagramSocketValue(input, DateTime.UtcNow, value, null, null));
+		}
+
 		public IBlackScholes Seen => Model;
 
 		public void Feed(IBlackScholes model)
@@ -3984,9 +3990,95 @@ public class DiagramStrategyRoundTripTests : BaseTestClass
 		AreEqual(0, outputs.Count, $"The element gave {string.Join(", ", outputs)}.");
 	}
 
+	[TestMethod]
+	public async Task OptionDeskTracksTheContractsInItsCurrentBasket()
+	{
+		var graph = new Graph();
+		var connector = new Mock<IConnector>();
+		connector.Setup(c => c.TransactionIdGenerator).Returns(new IncrementalIdGenerator());
+		var started = new List<Subscription>();
+		var stopped = new List<Subscription>();
+		connector.Setup(c => c.Subscribe(It.IsAny<Subscription>())).Callback<Subscription>(started.Add);
+		connector.Setup(c => c.UnSubscribe(It.IsAny<Subscription>())).Callback<Subscription>(stopped.Add);
+		graph.Strategy.Connector = connector.Object;
+		var panel = new Mock<IOptionDesk>();
+		panel.SetupProperty(p => p.Model);
+		graph.Strategy.SetOptionDesk(panel.Object);
+
+		var desk = new SeenDesk();
+		graph.Add(desk);
+		await desk.PrepareAsync(CancellationToken);
+		var (put, _) = CreateQuotedPut();
+		var asset = put.UnderlyingAsset;
+		var call = new Security
+		{
+			Id = "C100@TEST", Type = SecurityTypes.Option, OptionType = OptionTypes.Call,
+			Strike = 100m, ExpiryDate = put.Option.ExpiryDate, UnderlyingSecurityId = asset.Id,
+		};
+		var first = new BasketBlackScholes(connector.Object, graph.Strategy);
+		first.InnerModels.Add(put);
+		first.InnerModels.Add(new BlackScholes(call, asset, connector.Object));
+		desk.Feed(first);
+		desk.Feed(first);
+
+		panel.Object.Model.AssertSame(first);
+		started.Count.AssertEqual(3);
+		started.All(s => s.DataType == DataType.Level1).AssertTrue();
+		foreach (var security in new[] { asset, put.Option, call })
+			started.Count(s => s.SecurityId == security.ToSecurityId()).AssertEqual(1);
+		stopped.Count.AssertEqual(0);
+
+		var second = new BasketBlackScholes(connector.Object, graph.Strategy);
+		second.InnerModels.Add(put);
+		desk.Feed(second);
+		started.Count.AssertEqual(3);
+		stopped.Single().AssertSame(started.Single(s => s.SecurityId == call.ToSecurityId()));
+
+		desk.Stop();
+		stopped.Count.AssertEqual(3);
+		started.All(stopped.Contains).AssertTrue();
+	}
+
 	/// <summary>
 	/// The option desk of a scheme works on the pricing model its model socket gives it.
 	/// </summary>
+	[TestMethod]
+	public async Task OptionPositionChartTracksTheVolatilityOfTheCurrentBasket()
+	{
+		var graph = new Graph();
+		var connector = new Mock<IConnector>();
+		connector.Setup(c => c.TransactionIdGenerator).Returns(new IncrementalIdGenerator());
+		var started = new List<Subscription>();
+		var stopped = new List<Subscription>();
+		connector.Setup(c => c.Subscribe(It.IsAny<Subscription>())).Callback<Subscription>(started.Add);
+		connector.Setup(c => c.UnSubscribe(It.IsAny<Subscription>())).Callback<Subscription>(stopped.Add);
+		graph.Strategy.Connector = connector.Object;
+		var panel = new Mock<IOptionPositionChart>();
+		panel.SetupProperty(p => p.Model);
+		graph.Strategy.SetOptionPositionChart(panel.Object);
+
+		var chart = new SeenPositionChart();
+		graph.Add(chart);
+		await chart.PrepareAsync(CancellationToken);
+		var (put, _) = CreateQuotedPut();
+		var basket = new BasketBlackScholes(connector.Object, graph.Strategy);
+		basket.InnerModels.Add(put);
+		chart.Feed(basket);
+		chart.Feed(basket);
+
+		panel.Object.Model.AssertSame(basket);
+		started.Count.AssertEqual(1);
+		started[0].DataType.AssertEqual(DataType.Level1);
+		started[0].SecurityId.AssertEqual(put.Option.ToSecurityId());
+		chart.Feed(CreateBasket());
+		stopped.Single().AssertSame(started[0]);
+		chart.Feed(basket);
+		started.Count.AssertEqual(2);
+		chart.Stop();
+		stopped.Count.AssertEqual(2);
+		stopped[1].AssertSame(started[1]);
+	}
+
 	[TestMethod]
 	public void TheDeskTakesTheModelItIsGiven()
 	{
@@ -4010,6 +4102,49 @@ public class DiagramStrategyRoundTripTests : BaseTestClass
 		chart.Feed(basket);
 
 		AreSame(basket, chart.Seen);
+	}
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task OptionQuotingWaitsForBothInputsAndStopsItsSubscription(bool volumeFirst)
+	{
+		var graph = new Graph();
+		var connector = new Mock<IConnector>();
+		connector.Setup(c => c.TransactionIdGenerator).Returns(new IncrementalIdGenerator());
+		var started = new List<Subscription>();
+		var stopped = new List<Subscription>();
+		connector.Setup(c => c.Subscribe(It.IsAny<Subscription>())).Callback<Subscription>(started.Add);
+		connector.Setup(c => c.UnSubscribe(It.IsAny<Subscription>())).Callback<Subscription>(stopped.Add);
+		var (model, _) = CreateQuotedPut();
+		using var strategy = graph.Strategy;
+		strategy.Connector = connector.Object;
+		strategy.Security = model.UnderlyingAsset;
+		strategy.Portfolio = Helper.CreatePortfolio();
+		var quoting = new SeenQuoting { Min = 19, Max = 21 };
+		graph.Add(quoting);
+		await quoting.PrepareAsync(CancellationToken);
+
+		if (volumeFirst)
+			quoting.Volume(1m);
+		else
+			quoting.Feed(model);
+
+		started.Count.AssertEqual(0);
+		if (volumeFirst)
+			quoting.Feed(model);
+		else
+			quoting.Volume(1m);
+
+		var depth = started.Single(s => s.DataType == DataType.FilteredMarketDepth);
+		depth.SecurityId.AssertEqual(model.Option.ToSecurityId());
+		started.Single(s => s.DataType == DataType.Level1).SecurityId.AssertEqual(model.UnderlyingAsset.ToSecurityId());
+		quoting.Feed(model);
+		quoting.Volume(1m);
+		started.Count.AssertEqual(2);
+		quoting.Stop();
+		stopped.Count.AssertEqual(2);
+		started.All(stopped.Contains).AssertTrue();
 	}
 
 	/// <summary>

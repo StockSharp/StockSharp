@@ -954,6 +954,35 @@ public class OptionTests : BaseTestClass
 		IsNull(basket.Delta(now, assetPrice: 100m), "delta");
 	}
 
+	[TestMethod]
+	public void BasketBlackScholes_PricesAllLegsFromOnePositionSnapshotPerCalculation()
+	{
+		var expiry = new DateTime(2026, 12, 17).UtcKind();
+		var asset = CreateUnderlying();
+		var call = CreateOption(OptionTypes.Call, 100m, expiry);
+		var put = CreateOption(OptionTypes.Put, 95m, expiry);
+		var provider = Mock.Of<IMarketDataProvider>();
+		var positions = new Mock<IPositionProvider>();
+		var held = new Position { Security = asset, CurrentValue = 1m };
+		var snapshot = new[]
+		{
+			held,
+			new Position { Security = call, CurrentValue = 4m },
+			new Position { Security = call, CurrentValue = -2m },
+			new Position { Security = put, CurrentValue = 1m },
+		};
+		positions.SetupGet(p => p.Positions).Returns(snapshot);
+		var basket = new BasketBlackScholes(asset, provider, positions.Object);
+		basket.InnerModels.Add(new BlackScholes(call, asset, provider));
+		basket.InnerModels.Add(new BlackScholes(put, asset, provider));
+
+		AreEqual(130m, basket.Premium(expiry, assetPrice: 110m));
+		positions.VerifyGet(p => p.Positions, Times.Once());
+		held.CurrentValue = -1m;
+		AreEqual(1m, basket.Delta(expiry, assetPrice: 110m));
+		positions.VerifyGet(p => p.Positions, Times.Exactly(2));
+	}
+
 	// At expiry the basket's delta is the slope of what it pays there - the payoff its premium returns - as it is a
 	// minute before: the options that finish in the money count one for one.
 	[TestMethod]
@@ -1045,6 +1074,7 @@ public class OptionTests : BaseTestClass
 
 		var model = new BlackScholes(option, CreateUnderlying(), Mock.Of<IMarketDataProvider>());
 
+		AreEqual(day.AddHours(15).AddMinutes(45), model.GetExpirationMoment());
 		AreEqual((double)TimeSpan.FromMinutes(15).Ticks / TimeSpan.FromDays(365).Ticks, model.GetExpirationTimeLine(day.AddHours(15).AddMinutes(30)));
 		IsNull(model.GetExpirationTimeLine(day.AddHours(15).AddMinutes(45)), "the time left at 18:45 of the board");
 	}

@@ -162,7 +162,7 @@ public class BasketBlackScholes : BlackScholes
 	/// held counts one for one, as in <see cref="Premium"/>.
 	/// </remarks>
 	public override decimal? Delta(DateTime currentTime, decimal? deviation = null, decimal? assetPrice = null)
-		=> ProcessOptions(bs => bs.IsExpired(currentTime) ? bs.PayoffDelta(assetPrice) : bs.Delta(currentTime, deviation, assetPrice)) + PositionOfAsset();
+		=> ProcessOptions(bs => bs.IsExpired(currentTime) ? bs.PayoffDelta(assetPrice) : bs.Delta(currentTime, deviation, assetPrice), out var held) + held;
 
 	/// <inheritdoc />
 	public override decimal? Gamma(DateTime currentTime, decimal? deviation = null, decimal? assetPrice = null)
@@ -190,8 +190,7 @@ public class BasketBlackScholes : BlackScholes
 
 	internal override decimal? PremiumCore(DateTime currentTime, decimal? deviation, decimal? assetPrice)
 	{
-		var options = ProcessOptions(bs => bs.IsExpired(currentTime) ? bs.Payoff(assetPrice) : bs.PremiumCore(currentTime, deviation, assetPrice));
-		var held = PositionOfAsset();
+		var options = ProcessOptions(bs => bs.IsExpired(currentTime) ? bs.Payoff(assetPrice) : bs.PremiumCore(currentTime, deviation, assetPrice), out var held);
 
 		if (held == 0)
 			return options;
@@ -214,10 +213,20 @@ public class BasketBlackScholes : BlackScholes
 	/// <returns>The sum; <see langword="null" /> when an option the book holds cannot be valued, for the sum of the others
 	/// is not the book's.</returns>
 	private decimal? ProcessOptions(Func<BlackScholes, decimal?> func)
+		=> ProcessOptions(func, out _);
+
+	private decimal? ProcessOptions(Func<BlackScholes, decimal?> func, out decimal held)
 	{
+		// Strategy returns a fresh snapshot on each read. Price every leg against the same one.
+		var source = PositionProvider.Positions;
+		var positions = source as Position[] ?? source.ToArray();
+		var models = _innerModels.Cache;
+		var asset = base.UnderlyingAsset ?? models.FirstOrDefault()?.UnderlyingAsset;
+		held = asset is null ? 0 : PositionOf(asset);
+
 		var total = 0m;
 
-		foreach (var model in _innerModels.Cache)
+		foreach (var model in models)
 		{
 			var position = PositionOf(model.Option);
 
@@ -231,12 +240,18 @@ public class BasketBlackScholes : BlackScholes
 		}
 
 		return total;
+
+		decimal PositionOf(Security security)
+		{
+			var value = 0m;
+
+			foreach (var position in positions)
+			{
+				if (position.Security == security)
+					value += position.CurrentValue ?? 0;
+			}
+
+			return value;
+		}
 	}
-
-	private decimal PositionOf(Security security)
-		=> PositionProvider.Positions.Where(p => p.Security == security).Sum(p => p.CurrentValue ?? 0);
-
-	// The asset held beside the options; a basket given no asset of its own and holding no option knows of none.
-	private decimal PositionOfAsset()
-		=> (base.UnderlyingAsset ?? _innerModels.SyncGet(c => c.FirstOrDefault())?.UnderlyingAsset) is { } asset ? PositionOf(asset) : 0;
 }

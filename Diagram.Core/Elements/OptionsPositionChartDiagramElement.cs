@@ -12,6 +12,7 @@
 [Doc("topics/designer/strategies/using_visual_designer/elements/options/chart_positions.html")]
 public class OptionsPositionChartDiagramElement : OptionsBaseModelDiagramElement<BasketBlackScholes>
 {
+	private readonly OptionBasketSubscriptions _quotes = new(includeUnderlying: false);
 	private IOptionPositionChart _chart;
 	private decimal? _assetPrice;
 
@@ -44,8 +45,16 @@ public class OptionsPositionChartDiagramElement : OptionsBaseModelDiagramElement
 	}
 
 	/// <inheritdoc />
+	protected override void OnStop()
+	{
+		_quotes.Update(Strategy, null);
+		base.OnStop();
+	}
+
+	/// <inheritdoc />
 	protected override void OnReseted()
 	{
+		_quotes.Update(Strategy, null);
 		_chart = default;
 		_assetPrice = default;
 
@@ -61,6 +70,7 @@ public class OptionsPositionChartDiagramElement : OptionsBaseModelDiagramElement
 			return;
 
 		_chart.Model = Model;
+		_quotes.Update(Strategy, Model);
 
 		if (_assetPrice is not null)
 			Refresh(value);
