@@ -2616,6 +2616,37 @@ public class MatchingEngineAdapterTests : BaseTestClass
 		AreEqual(9m, last.Balance, "and the nine lots the book could not offer were cancelled with it");
 	}
 
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task AcceptanceIdentifiesTheOrderBeforeAnyFillOrStatusQuery(bool crosses)
+	{
+		const long tx = 9107;
+		var engine = new MatchingEngineAdapter();
+		var run = new EngineRun(engine);
+		await run.SendAsync(VenueBook(_securityId, _start,
+			[new QuoteChange(100m, 10m)], [new QuoteChange(101m, 10m)]), CancellationToken);
+
+		var order = NewOrder(tx, "Client", Sides.Buy, OrderTypes.Limit, crosses ? 102m : 99m, 3m, _start.AddSeconds(1));
+		await run.SendAsync(order, CancellationToken);
+		var replies = run.Executions.Where(m => m.OriginalTransactionId == tx).ToArray();
+		var first = replies[0];
+		AreEqual(OrderStates.Active, first.OrderState);
+		IsNotNull(first.OrderId);
+		AreEqual(order.SecurityId, first.SecurityId);
+		AreEqual(order.Price, first.OrderPrice);
+		AreEqual(order.Volume, first.OrderVolume);
+		AreEqual(order.Volume, first.Balance);
+
+		if (crosses)
+			AreEqual(first.OrderId, replies.Single(m => m.HasTradeInfo()).OrderId);
+		else
+		{
+			IsTrue(engine.GetSecurityState(_securityId).OrderManager.TryGetOrder(tx, out var resting));
+			AreEqual(first.OrderId, resting.OrderId);
+		}
+	}
+
 	/// <summary>
 	/// A limit order carries its own price, so an empty book takes nothing away from it: it is the
 	/// order that makes the market rather than the order that needs one. Refusing it for the same

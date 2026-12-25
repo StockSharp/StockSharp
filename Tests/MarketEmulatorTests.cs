@@ -23,6 +23,283 @@ public class MarketEmulatorTests : BaseTestClass
 		IsTrue(properties[nameof(MarketEmulatorSettings.SpreadSize)].IsBrowsable);
 	}
 
+	[TestMethod]
+	[DataRow(Sides.Buy, true)]
+	[DataRow(Sides.Buy, false)]
+	[DataRow(Sides.Sell, true)]
+	[DataRow(Sides.Sell, false)]
+	public async Task MatchOnTouchControlsRestingLimits(Sides side, bool matchOnTouch)
+	{
+		var id = Helper.CreateSecurityId();
+		using var emu = CreateEmuWithEvents(id, out var messages);
+		emu.Settings.MatchOnTouch = matchOnTouch;
+		var time = _stepMarketTime;
+		await AddBookAsync(emu, id, time, 99, 101);
+		var order = MarketOrder(id, side, time);
+		order.OrderType = OrderTypes.Limit;
+		order.Price = 100;
+		await emu.SendInMessageAsync(order, CancellationToken);
+
+		int Fills() => messages.OfType<ExecutionMessage>().Count(m => m.OriginalTransactionId == order.TransactionId && m.HasTradeInfo());
+
+		AreEqual(0, Fills());
+		await PrintAsync(emu, id, time.AddSeconds(1), 100);
+		AreEqual(matchOnTouch ? 1 : 0, Fills());
+		await PrintAsync(emu, id, time.AddSeconds(2), side == Sides.Buy ? 99 : 101);
+		AreEqual(1, Fills());
+		AssertNoEmulatorErrors(messages);
+	}
+
+	[TestMethod]
+	[DataRow(Sides.Buy, true)]
+	[DataRow(Sides.Buy, false)]
+	[DataRow(Sides.Sell, true)]
+	[DataRow(Sides.Sell, false)]
+	public async Task MovingBookSweepsRestingLimitWithoutATick(Sides side, bool matchOnTouch)
+	{
+		var id = Helper.CreateSecurityId();
+		using var emu = CreateEmuWithEvents(id, out var messages);
+		emu.Settings.MatchOnTouch = matchOnTouch;
+		var time = _stepMarketTime;
+		await AddBookAsync(emu, id, time, 99, 101);
+		var order = MarketOrder(id, side, time);
+		order.OrderType = OrderTypes.Limit;
+		order.Price = 100;
+		await emu.SendInMessageAsync(order, CancellationToken);
+
+		ExecutionMessage[] Fills() => [.. messages.OfType<ExecutionMessage>().Where(m => m.OriginalTransactionId == order.TransactionId && m.HasTradeInfo())];
+
+		AreEqual(0, Fills().Length);
+		var buy = side == Sides.Buy;
+		await AddBookAsync(emu, id, time.AddSeconds(1), buy ? 99 : 100, buy ? 100 : 101);
+		AreEqual(matchOnTouch ? 1 : 0, Fills().Length);
+		await AddBookAsync(emu, id, time.AddSeconds(2), buy ? 98 : 101, buy ? 99 : 102);
+		var fills = Fills();
+		AreEqual(1, fills.Length);
+		AreEqual(order.Price, fills[0].TradePrice);
+		AreEqual(time.AddSeconds(matchOnTouch ? 1 : 2), fills[0].ServerTime);
+		AssertNoEmulatorErrors(messages);
+	}
+
+	[TestMethod]
+	[DataRow(true)]
+	[DataRow(false)]
+	public async Task MovingBookFillsOnlyTheRemainingVolumeAfterTakingThreeLevels(bool incremental)
+	{
+		var id = Helper.CreateSecurityId();
+		var (emulator, _, messages) = await CreateInstrumentEmulatorAsync(id, 0.1m, 0.001m, false);
+		using var emu = emulator;
+		emu.Settings.MatchOnTouch = false;
+		emu.Settings.IncreaseDepthVolume = false;
+		var time = _stepMarketTime;
+
+		async Task SendBook(int ms, QuoteChangeStates? state, QuoteChange[] bids, QuoteChange[] asks)
+		{
+			await emu.SendInMessageAsync(new QuoteChangeMessage
+			{
+				SecurityId = id,
+				ServerTime = time.AddMilliseconds(ms),
+				LocalTime = time.AddMilliseconds(ms),
+				State = state,
+				Bids = bids,
+				Asks = asks,
+			}, CancellationToken);
+		}
+
+		QuoteChange[] bids = [new(49333.30m, 0.598m), new(49333.20m, 0.012m), new(49332.90m, 0.002m)];
+		QuoteChange[] asks = [new(49333.40m, 6.249m)];
+
+		if (incremental)
+		{
+			var beforeSnapshot = messages.Count;
+			await SendBook(0, QuoteChangeStates.SnapshotStarted, bids, []);
+			IsFalse(messages.Skip(beforeSnapshot).OfType<QuoteChangeMessage>().Any());
+			await SendBook(0, QuoteChangeStates.SnapshotComplete, [], asks);
+		}
+		else
+			await SendBook(0, null, bids, asks);
+
+		var order = MarketOrder(id, Sides.Sell, time, 0.615m);
+		order.OrderType = OrderTypes.Limit;
+		order.Price = 49332.90m;
+		await emu.SendInMessageAsync(order, CancellationToken);
+
+		ExecutionMessage[] Fills() => [.. messages.OfType<ExecutionMessage>().Where(m => m.OriginalTransactionId == order.TransactionId && m.HasTradeInfo())];
+
+		AreEqual(3, Fills().Length);
+		AreEqual(0.612m, Fills().Sum(t => t.TradeVolume));
+
+		var count = messages.Count;
+		QuoteChangeStates? state = incremental ? QuoteChangeStates.Increment : null;
+		await SendBook(103, state, [new(49333.30m, 0.854m)], [new(49333.40m, 6m)]);
+		var depth = messages.Skip(count).OfType<QuoteChangeMessage>().Single();
+		AreEqual(49333.40m, depth.Asks[0].Price, "Subscribers must not see the consumed offer crossing the new bid.");
+		await SendBook(204, state, [new(49333.30m, 2.063m)], [new(49333.40m, 5m)]);
+
+		var fills = Fills();
+		AreEqual(4, fills.Length);
+		AreEqual(0.003m, fills[^1].TradeVolume);
+		AreEqual(order.Price, fills[^1].TradePrice);
+		AreEqual(time.AddMilliseconds(103), fills[^1].ServerTime);
+		AreEqual(order.Volume, fills.Sum(t => t.TradeVolume));
+		AssertNoEmulatorErrors(messages);
+	}
+
+	[TestMethod]
+	[DataRow(true)]
+	[DataRow(false)]
+	public async Task TradingStateFromLevelOneGatesNewOrders(bool checkState)
+	{
+		var id = Helper.CreateSecurityId();
+		using var emu = CreateEmuWithEvents(id, out var messages);
+		emu.Settings.CheckTradingState = checkState;
+		var time = _stepMarketTime;
+		await AddBookAsync(emu, id, time);
+
+		foreach (var state in new[] { SecurityStates.Stoped, SecurityStates.Trading })
+		{
+			var quote = new Level1ChangeMessage { SecurityId = id, LocalTime = time, ServerTime = time };
+			quote.Changes[Level1Fields.State] = state;
+			await emu.SendInMessageAsync(quote, CancellationToken);
+			var order = MarketOrder(id, Sides.Buy, time);
+			await emu.SendInMessageAsync(order, CancellationToken);
+			var replies = messages.OfType<ExecutionMessage>().Where(m => m.OriginalTransactionId == order.TransactionId).ToArray();
+			var denied = checkState && state == SecurityStates.Stoped;
+			AreEqual(denied, replies.Any(m => m.OrderState == OrderStates.Failed && m.Error != null));
+			AreEqual(!denied, replies.Any(m => m.HasTradeInfo()));
+		}
+
+		AssertNoEmulatorErrors(messages);
+	}
+
+	[TestMethod]
+	[DataRow(0, false)]
+	[DataRow(2, false)]
+	[DataRow(0, true)]
+	[DataRow(2, true)]
+	public async Task RejectedRegistrationNeverReachesTheBook(int latency, bool transaction)
+	{
+		var id = Helper.CreateSecurityId();
+		using var emu = CreateEmuWithEvents(id, out var messages);
+		emu.Settings.Failing = 100;
+		emu.Settings.Latency = TimeSpan.FromSeconds(latency);
+		var time = _stepMarketTime;
+		await AddBookAsync(emu, id, time);
+		var order = MarketOrder(id, Sides.Buy, time, 10m);
+		Message request = transaction ? new ExecutionMessage
+		{
+			DataTypeEx = DataType.Transactions,
+			HasOrderInfo = true,
+			TransactionId = order.TransactionId,
+			LocalTime = time,
+			ServerTime = time,
+			SecurityId = id,
+			Side = order.Side,
+			OrderVolume = order.Volume,
+			OrderType = order.OrderType,
+			PortfolioName = order.PortfolioName,
+		} : order;
+		await emu.SendInMessageAsync(request, CancellationToken);
+		var replies = messages.OfType<ExecutionMessage>().Where(m => m.OriginalTransactionId == order.TransactionId);
+		if (latency > 0)
+		{
+			IsFalse(replies.Any());
+			await emu.SendInMessageAsync(new TimeMessage { LocalTime = time.AddSeconds(latency + 1) }, CancellationToken);
+		}
+
+		AreEqual(1, replies.Count());
+		var fail = replies.Single();
+		AreEqual(OrderStates.Failed, fail.OrderState);
+		IsNotNull(fail.Error);
+		IsTrue(fail.HasOrderInfo());
+		IsFalse(fail.HasTradeInfo());
+		AreEqual(time.AddSeconds(latency), fail.ServerTime);
+		AreEqual(order.SecurityId, fail.SecurityId);
+		AreEqual(order.PortfolioName, fail.PortfolioName);
+		AreEqual(order.Volume, fail.OrderVolume);
+
+		// The rejection consumed none of the ten contracts at the best ask.
+		emu.Settings.Failing = 0;
+		emu.Settings.Latency = TimeSpan.Zero;
+		var next = MarketOrder(id, Sides.Buy, time.AddSeconds(latency + 2), 10m);
+		await emu.SendInMessageAsync(next, CancellationToken);
+		var fill = messages.OfType<ExecutionMessage>().Single(m => m.OriginalTransactionId == next.TransactionId && m.HasTradeInfo());
+		AreEqual(101m, fill.TradePrice);
+		AreEqual(10m, fill.TradeVolume);
+		AssertNoEmulatorErrors(messages);
+	}
+
+	[TestMethod]
+	public async Task RegistrationErrorPercentageIsSampledOncePerNewOrder()
+	{
+		var id = Helper.CreateSecurityId();
+		using var emu = CreateEmuWithEvents(id, out var messages);
+		var rates = new List<double>();
+		((MarketEmulator)emu).RandomProvider = new MockEmulationRandomizer
+		{
+			ShouldFailFunc = rate =>
+			{
+				rates.Add(rate);
+				return rates.Count == 1;
+			},
+		};
+		emu.Settings.Failing = 12.5;
+		var time = _stepMarketTime;
+		await AddBookAsync(emu, id, time);
+		var first = MarketOrder(id, Sides.Buy, time);
+		var second = MarketOrder(id, Sides.Buy, time.AddSeconds(1));
+		await emu.SendInMessageAsync(first, CancellationToken);
+		await emu.SendInMessageAsync(second, CancellationToken);
+		CollectionAssert.AreEqual(new[] { 12.5, 12.5 }, rates);
+		IsTrue(messages.OfType<ExecutionMessage>().Any(m => m.OriginalTransactionId == first.TransactionId && m.OrderState == OrderStates.Failed));
+		IsTrue(messages.OfType<ExecutionMessage>().Any(m => m.OriginalTransactionId == second.TransactionId && m.HasTradeInfo()));
+		AssertNoEmulatorErrors(messages);
+	}
+
+	[TestMethod]
+	public async Task LatencyMatchesAtArrivalAgainstTheNewBook()
+	{
+		var id = Helper.CreateSecurityId();
+		using var emu = CreateEmuWithEvents(id, out var messages);
+		emu.Settings.Latency = TimeSpan.FromSeconds(3);
+		var time = _stepMarketTime;
+		await AddBookAsync(emu, id, time);
+		var order = MarketOrder(id, Sides.Buy, time);
+		await emu.SendInMessageAsync(order, CancellationToken);
+		await AddBookAsync(emu, id, time.AddSeconds(2), 102, 103);
+		var replies = messages.OfType<ExecutionMessage>().Where(m => m.OriginalTransactionId == order.TransactionId);
+		IsFalse(replies.Any());
+
+		await emu.SendInMessageAsync(new TimeMessage { LocalTime = time.AddSeconds(5) }, CancellationToken);
+		var fill = replies.Single(m => m.HasTradeInfo());
+		AreEqual(103m, fill.TradePrice);
+		AreEqual(time.AddSeconds(3), fill.ServerTime);
+		AssertNoEmulatorErrors(messages);
+	}
+
+	[TestMethod]
+	public async Task LatencyPreservesSubmissionOrderAndResetsBetweenRuns()
+	{
+		var id = Helper.CreateSecurityId();
+		using var emu = CreateEmuWithEvents(id, out var messages);
+		emu.Settings.Latency = TimeSpan.FromSeconds(1);
+		var time = _stepMarketTime;
+		await AddBookAsync(emu, id, time);
+		await emu.SendInMessageAsync(MarketOrder(id, Sides.Buy, time), CancellationToken);
+		await emu.SendInMessageAsync(new ResetMessage(), CancellationToken);
+		await AddBookAsync(emu, id, time);
+		var first = MarketOrder(id, Sides.Sell, time);
+		var second = MarketOrder(id, Sides.Buy, time);
+		await emu.SendInMessageAsync(first, CancellationToken);
+		await emu.SendInMessageAsync(second, CancellationToken);
+		await AddBookAsync(emu, id, time.AddSeconds(2));
+		var fills = messages.OfType<ExecutionMessage>().Where(m => m.HasTradeInfo()).ToArray();
+		AreEqual(2, fills.Length);
+		AreEqual(first.TransactionId, fills[0].OriginalTransactionId);
+		AreEqual(second.TransactionId, fills[1].OriginalTransactionId);
+		AssertNoEmulatorErrors(messages);
+	}
+
 	private static IMarketEmulator CreateEmuWithEvents(SecurityId secId, out List<Message> result)
 		=> CreateEmuWithEvents([secId], out result);
 
@@ -1185,7 +1462,9 @@ public class MarketEmulatorTests : BaseTestClass
 	}
 
 	[TestMethod]
-	public async Task CancelOrder()
+	[DataRow(0)]
+	[DataRow(100)]
+	public async Task CancelOrder(int registrationFailurePercent)
 	{
 		var id = Helper.CreateSecurityId();
 		var emu = CreateEmuWithEvents(id, out var res);
@@ -1210,6 +1489,7 @@ public class MarketEmulatorTests : BaseTestClass
 		m.OrderState.AssertEqual(OrderStates.Active);
 
 		res.Clear();
+		emu.Settings.Failing = registrationFailurePercent;
 
 		await emu.SendInMessageAsync(new OrderCancelMessage
 		{

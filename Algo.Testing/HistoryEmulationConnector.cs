@@ -351,7 +351,8 @@ public class HistoryEmulationConnector : BaseEmulationConnector
 
 	private void OnCurrentTimeChanged(TimeSpan diff)
 	{
-		if (_stepTicks == default || _progress >= 100)
+		// Only a natural end of the replay confirms the last step. A clock tick can precede cancellation.
+		if (_stepTicks == default || _progress >= 99)
 			return;
 
 		if (CurrentTime < _nextTime && CurrentTime < _stopTime)
@@ -362,8 +363,8 @@ public class HistoryEmulationConnector : BaseEmulationConnector
 	}
 
 	/// <summary>
-	/// Has the emulator ended its operation due to end of data, or it was interrupted through the <see cref="IConnector.Disconnect"/>method.
-	/// A run that ended on an error has not, and <see cref="StopError"/> says why.
+	/// Whether the replay reached the end of its data. A manual disconnect or an error leaves it unfinished.
+	/// See <see cref="StopError"/> for a replay failure.
 	/// </summary>
 	public bool IsFinished { get; private set; }
 
@@ -530,7 +531,7 @@ public class HistoryEmulationConnector : BaseEmulationConnector
 
 		// The replay ran out of history rather than being disconnected: the run went the whole way and its progress says
 		// so, whether or not history reached the stop date.
-		if (isStopping && IsFinished && !_isInterrupted && _progress < 100)
+		if (isStopping && IsFinished && _progress < 100)
 		{
 			_progress = 100;
 			ProgressChanged?.Invoke(_progress);
@@ -562,10 +563,8 @@ public class HistoryEmulationConnector : BaseEmulationConnector
 		{
 			case ChannelStates.Stopping:
 			{
-				// What the connector ended the run on, or what the replay failed with; with neither, the run went the whole way
-				// or was disconnected.
 				StopError = _stopError ?? message.Error;
-				IsFinished = StopError is null;
+				IsFinished = StopError is null && !_isInterrupted;
 				isStopping = true;
 				break;
 			}

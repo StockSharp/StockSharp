@@ -295,8 +295,10 @@ public class OptimizerTests : BaseTestClass
 		};
 		using var cts = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken);
 		var cancellationRequested = 0;
+		var maxProgress = 0;
 		optimizer.SingleProgressChanged += (_, _, progress) =>
 		{
+			maxProgress = Math.Max(progress, maxProgress);
 			if (progress is > 0 and < 100 && Interlocked.Exchange(ref cancellationRequested, 1) == 0)
 				cts.Cancel();
 		};
@@ -333,6 +335,7 @@ public class OptimizerTests : BaseTestClass
 		var connector = strategy.Connector as HistoryEmulationConnector;
 		IsNotNull(connector);
 		AreEqual(ChannelStates.Stopped, connector.State);
+		IsTrue(maxProgress is > 0 and < 100, "An interrupted iteration must not report a completed backtest.");
 		strategy.Dispose();
 		connector.Dispose();
 	}

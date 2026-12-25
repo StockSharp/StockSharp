@@ -160,6 +160,42 @@ public class GeneticOptimizerTests : BaseTestClass
 	}
 
 	[TestMethod]
+	[Timeout(120_000, CooperativeCancellation = true)]
+	public async Task IdenticalChromosomesInOneGenerationShareOneReplay()
+	{
+		var security = CreateTestSecurity();
+		var portfolio = CreateTestPortfolio();
+		using var optimizer = CreateHistoryOptimizer(new MockFitnessFormulaProvider(),
+			new CollectionSecurityProvider([security]), new CollectionPortfolioProvider([portfolio]));
+		optimizer.EmulationSettings.BatchSize = 4;
+		optimizer.Settings.Population = 6;
+		optimizer.Settings.GenerationsMax = 1;
+
+		using var strategy = CreateSmaStrategy(security, portfolio);
+		strategy.RandomProvider = new LowestRandomProvider();
+		var started = 0;
+		var scored = 0;
+		optimizer.StrategyInitialized += (_, _) => Interlocked.Increment(ref started);
+
+		var results = 0;
+		await foreach (var (_, parameters) in optimizer.RunAsync(Paths.HistoryBeginDate, Paths.HistoryBeginDate.AddDays(3),
+			strategy, CreateGeneticParams(strategy), s =>
+			{
+				Interlocked.Increment(ref scored);
+				return s.PnL;
+			}, cancellationToken: CancellationToken))
+		{
+			AreEqual(20, parameters.Single(p => p.Id == nameof(SmaStrategy.Short)).Value);
+			AreEqual(60, parameters.Single(p => p.Id == nameof(SmaStrategy.Long)).Value);
+			results++;
+		}
+
+		AreEqual(1, started);
+		AreEqual(1, scored);
+		AreEqual(1, results);
+	}
+
+	[TestMethod]
 	public void Constructor_NullProvider_ThrowsArgumentNullException()
 	{
 		// The engine contract (GeneticOptimizer.cs:181) rejects a null provider.

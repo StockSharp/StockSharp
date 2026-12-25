@@ -110,6 +110,17 @@ public class SecurityState(SecurityId securityId)
 	/// </summary>
 	public void ProcessQuoteChange(QuoteChangeMessage msg, List<Message> results)
 	{
+		if (TryApplyQuoteChange(msg) && HasDepthSubscription)
+			results.Add(OrderBook.ToMessage(msg.LocalTime, msg.ServerTime));
+	}
+
+	/// <summary>
+	/// Apply a book update without publishing it, so the emulator can match resting orders first.
+	/// </summary>
+	/// <param name="msg">A snapshot, part of a snapshot or increment.</param>
+	/// <returns>Whether a complete book is available for this update.</returns>
+	public bool TryApplyQuoteChange(QuoteChangeMessage msg)
+	{
 		if ((msg.GetBestBid() ?? msg.GetBestAsk()) is { } quote)
 			UpdateSteps(quote.Price, quote.Volume);
 
@@ -140,17 +151,14 @@ public class SecurityState(SecurityId securityId)
 			var full = _incrementBuilder.TryApply(msg);
 			_isBookStated = full is not null;
 
-			if (full is not null)
-			{
-				OrderBook.SetSnapshot(full.Bids ?? [], full.Asks ?? []);
-				ReopenMarket();
-			}
+			if (full is null)
+				return false;
+
+			OrderBook.SetSnapshot(full.Bids ?? [], full.Asks ?? []);
+			ReopenMarket();
 		}
 
-		if (_depthSubscription.HasValue)
-		{
-			results.Add(OrderBook.ToMessage(msg.LocalTime, msg.ServerTime));
-		}
+		return true;
 	}
 
 	/// <summary>

@@ -14,7 +14,7 @@ public class GeneticOptimizer : BaseOptimizer
 		private readonly Func<Strategy, decimal> _calcFitness;
 		private readonly DateTime _startTime;
 		private readonly DateTime _stopTime;
-		private readonly SynchronizedDictionary<DynamicTuple, decimal> _cache = [];
+		private readonly SynchronizedDictionary<DynamicTuple, Lazy<Task<double>>> _cache = [];
 
 		public StrategyFitness(GeneticOptimizer optimizer, Strategy strategy, Func<Strategy, decimal> calcFitness, DateTime startTime, DateTime stopTime)
 		{
@@ -34,9 +34,22 @@ public class GeneticOptimizer : BaseOptimizer
 		double IFitness.Evaluate(IChromosome chromosome)
 			=> throw new NotSupportedException();
 
-		async Task<double> IAsyncFitness.EvaluateAsync(IChromosome chromosome, CancellationToken cancellationToken)
+		Task<double> IAsyncFitness.EvaluateAsync(IChromosome chromosome, CancellationToken cancellationToken)
 		{
-			var spc = (StrategyParametersChromosome)chromosome;
+			cancellationToken.ThrowIfCancellationRequested();
+
+			var genes = chromosome.GetGenes().Select(gene => ((IStrategyParam param, object value))gene.Value).ToArray();
+			var key = new DynamicTuple([.. genes.Select(gene => gene.value)]);
+
+			// Publish one pending score per combination. Run it outside the cache lock so other
+			// combinations can use the rest of the batch while identical chromosomes share it.
+			return _cache.SafeAdd(key, _ => new(() => EvaluateAsync(genes, cancellationToken))).Value;
+		}
+
+		private async Task<double> EvaluateAsync((IStrategyParam param, object value)[] genes, CancellationToken cancellationToken)
+		{
+			if (!_optimizer.TryConsumeIteration())
+				return double.MinValue;
 
 			Strategy strategy;
 
@@ -45,26 +58,15 @@ public class GeneticOptimizer : BaseOptimizer
 
 			strategy.Security = _strategy.Security;
 
-			var genes = spc.GetGenes();
 			var parameters = new IStrategyParam[genes.Length];
 
 			for (var i = 0; i < genes.Length; i++)
 			{
-				var gene = genes[i];
-				var (param, value) = ((IStrategyParam, object))gene.Value;
+				var (param, value) = genes[i];
 				var realParam = strategy.Parameters[param.Id];
 				realParam.Value = value;
 				parameters[i] = realParam;
 			}
-
-			var key = new DynamicTuple([.. parameters.Select(p => p.Value)]);
-
-			if (_cache.TryGetValue(key, out var fitVal))
-				return (double)fitVal;
-
-			// Check iteration limit
-			if (!_optimizer.TryConsumeIteration())
-				return double.MinValue;
 
 			var adapterCache = _optimizer.AllocateAdapterCache();
 			var storageCache = _optimizer.AllocateStorageCache();
@@ -82,11 +84,7 @@ public class GeneticOptimizer : BaseOptimizer
 					storageCache,
 					cancellationToken);
 
-				fitVal = _calcFitness(strategy);
-
-				_cache[key] = fitVal;
-
-				return (double)fitVal;
+				return (double)_calcFitness(strategy);
 			}
 			finally
 			{

@@ -606,11 +606,9 @@ public abstract class BaseOptimizer : BaseLogReceiver
 		int lastStep,
 		TaskCompletionSource<bool> tcs)
 	{
+		// The connector reports 100 only after reaching the end of the replay.
 		if (lastStep < 100)
-		{
-			SingleProgressChanged?.Invoke(strategy, parameters, 100);
 			await strategy.StopAsync();
-		}
 
 		bool isFinished;
 
@@ -621,8 +619,9 @@ public abstract class BaseOptimizer : BaseLogReceiver
 			isFinished = _allIterationsStarted && _batchManager.IsFinished;
 		}
 
-		// Write result to channel (for RunAsync consumers)
-		_resultsChannel?.Writer.TryWrite((strategy, parameters));
+		// Keep failures available for diagnosis, but never rank a manually interrupted run.
+		if (connector.IsFinished || !RunToken.IsCancellationRequested)
+			_resultsChannel?.Writer.TryWrite((strategy, parameters));
 
 		// Signal iteration completed
 		tcs.TrySetResult(true);

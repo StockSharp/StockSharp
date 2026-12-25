@@ -394,20 +394,8 @@ public class MatchingEngineAdapter : IMessageTransport
 			return;
 		}
 
-		// Create order response first (will be mutated later)
-		var replyMsg = new ExecutionMessage
-		{
-			HasOrderInfo = true,
-			DataTypeEx = DataType.Transactions,
-			ServerTime = serverTime,
-			LocalTime = regMsg.LocalTime,
-			OriginalTransactionId = regMsg.TransactionId,
-			PortfolioName = regMsg.PortfolioName,
-			Side = regMsg.Side,
-			// Report acceptance as Active; a reject, expiry or full fill overwrites this below, but an
-			// order that fills immediately still passes through Active so every order reports acceptance.
-			OrderState = OrderStates.Active,
-		};
+		// Publish acceptance before fills so even a fully matched order has a registration event.
+		var replyMsg = CreateOrderResponse(regMsg, OrderStates.Active, balance: regMsg.Volume);
 		results.Add(replyMsg);
 
 		// The account is held at the price the registration was checked against: a limit can never
@@ -518,6 +506,8 @@ public class MatchingEngineAdapter : IMessageTransport
 			replyMsg.Error = new InvalidOperationException(matchResult.RejectionReason);
 			return;
 		}
+
+		replyMsg.OrderId = orderId;
 
 		var isIOC = regMsg.TimeInForce == TimeInForce.CancelBalance;
 		var isFOK = regMsg.TimeInForce == TimeInForce.MatchOrCancel;

@@ -1,7 +1,10 @@
 ﻿namespace StockSharp.Algo.Testing.Emulation;
 
 using StockSharp.Algo.Commissions;
+using StockSharp.Localization;
 using StockSharp.MatchingEngine;
+
+using OrderQueue = Ecng.Collections.PriorityQueue<long, StockSharp.Messages.Message>;
 
 /// <summary>
 /// Market emulator v2 with modular architecture.
@@ -15,6 +18,7 @@ public class MarketEmulator : BaseLogReceiver, IMarketEmulator
 	private readonly ICommissionManager _commissionManager = new CommissionManager();
 	private DateTime _currentTime;
 	private DateTime _lastInputTime;
+	private readonly OrderQueue _pendingOrders = new(static (x, y) => Math.Abs(x - y));
 
 	private IEmulationRandomizer _randomProvider = new DefaultEmulationRandomizer();
 
@@ -209,12 +213,26 @@ public class MarketEmulator : BaseLogReceiver, IMarketEmulator
 	{
 		SyncEngineSettings();
 
+		// Replay the book at each arrival, before applying newer market data. The feed
+		// may jump over several arrivals in one step.
+		if (message.Type != MessageTypes.Reset)
+		{
+			while (_pendingOrders.TryPeek(out var order, out _) && order.LocalTime <= message.LocalTime)
+			{
+				_pendingOrders.Dequeue();
+				ReleaseStoredCandles(order.LocalTime, results);
+				_engine.ProcessTime(order.LocalTime, results);
+				ProcessOrderRequest(order, results);
+			}
+		}
+
 		if (message is EmulationStateMessage { State: ChannelStates.Stopping } stopMsg)
 		{
 			// A run told to stop hands over the bars it holds that close by the moment it stops at, each at its own close
 			// rather than at that moment, so the last bar of a run is stamped as every other bar is. Bars that would only
 			// close after that moment are not part of the run and stay where they are.
 			ReleaseStoredCandles(stopMsg.LocalTime, results);
+			_pendingOrders.Clear();
 			return;
 		}
 
@@ -252,8 +270,18 @@ public class MarketEmulator : BaseLogReceiver, IMarketEmulator
 			{
 				var quoteMsg = (QuoteChangeMessage)message;
 				(await GetEmulatorAsync(quoteMsg.SecurityId, cancellationToken)).OnQuoteChange();
-				// Delegate to engine's SecurityState
-				_engine.GetSecurityState(quoteMsg.SecurityId).ProcessQuoteChange(quoteMsg, results);
+
+				var state = _engine.GetSecurityState(quoteMsg.SecurityId);
+
+				if (state.TryApplyQuoteChange(quoteMsg))
+				{
+					// A depth-only replay has no tick to sweep a resting order. Publish the book
+					// once, after removing any balance crossed by the new market.
+					CheckLimitOrders(quoteMsg.SecurityId, null, quoteMsg.LocalTime, results, publishDepth: false);
+
+					if (state.HasDepthSubscription)
+						results.Add(state.OrderBook.ToMessage(quoteMsg.LocalTime, quoteMsg.ServerTime));
+				}
 				break;
 			}
 
@@ -269,8 +297,8 @@ public class MarketEmulator : BaseLogReceiver, IMarketEmulator
 				// market rather than the book best, which may hold stale own orders.
 				CheckLimitOrders(l1Msg.SecurityId, l1Mid ?? l1Last, l1Msg.LocalTime, results);
 
-				if (l1Last is { } l1LastPrice)
-					_engine.CheckStopOrders(l1Msg.SecurityId, l1LastPrice, l1Msg.LocalTime, results);
+				// The engine owns the trading state and stop triggers for every feed.
+				_engine.ProcessMessage(l1Msg, results);
 				break;
 			}
 
@@ -279,24 +307,11 @@ public class MarketEmulator : BaseLogReceiver, IMarketEmulator
 				break;
 
 			case MessageTypes.OrderRegister:
-				ProcessOrderRegister((OrderRegisterMessage)message, results);
-				break;
-
 			case MessageTypes.OrderCancel:
-				_engine.ProcessOrderCancel((OrderCancelMessage)message, results);
-				break;
-
 			case MessageTypes.OrderReplace:
-			{
-				_engine.ProcessMessage(message, results);
-				break;
-			}
-
 			case MessageTypes.OrderGroupCancel:
-			{
-				_engine.ProcessMessage(message, results);
+				SubmitOrderRequest(message, results);
 				break;
-			}
 
 			case MessageTypes.OrderStatus:
 			{
@@ -469,7 +484,7 @@ public class MarketEmulator : BaseLogReceiver, IMarketEmulator
 					PostOnly = execMsg.PostOnly,
 					LocalTime = execMsg.LocalTime,
 				};
-				ProcessOrderRegister(regMsg, results);
+				SubmitOrderRequest(regMsg, results);
 			}
 		}
 	}
@@ -480,7 +495,7 @@ public class MarketEmulator : BaseLogReceiver, IMarketEmulator
 	/// registration time, so a tick/quote trading through a resting limit would leave it sitting
 	/// in the book and later fill at a price the market has left behind.
 	/// </summary>
-	private void CheckLimitOrders(SecurityId securityId, decimal? tradePrice, DateTime time, List<Message> results)
+	private void CheckLimitOrders(SecurityId securityId, decimal? tradePrice, DateTime time, List<Message> results, bool publishDepth = true)
 	{
 		var state = _engine.GetSecurityState(securityId);
 
@@ -489,10 +504,10 @@ public class MarketEmulator : BaseLogReceiver, IMarketEmulator
 		if (state.OrderManager.Count == 0)
 			return;
 
-		// When triggered by a tick, fill at the traded price (always inside the candle). When
-		// triggered by a quote, fill at the opposite best (the current market).
-		var bestAsk = state.OrderBook.BestAsk?.price;
-		var bestBid = state.OrderBook.BestBid?.price;
+		// The print or opposite quote determines whether the market reached the order.
+		// The passive order itself determines the execution price.
+		var bestAsk = tradePrice ?? state.OrderBook.BestAsk?.price;
+		var bestBid = tradePrice ?? state.OrderBook.BestBid?.price;
 
 		// The active orders are scanned without copying. Crossed ones are collected into a lazily
 		// allocated list and filled after the scan, because filling removes them from the live
@@ -504,18 +519,15 @@ public class MarketEmulator : BaseLogReceiver, IMarketEmulator
 			if (order.OrderType != OrderTypes.Limit)
 				continue;
 
-			if (tradePrice is decimal tp)
-			{
-				if (order.Side == Sides.Buy ? tp > order.Price : tp < order.Price)
-					continue;
-			}
-			else
-			{
-				var opposite = order.Side == Sides.Buy ? bestAsk : bestBid;
+			var price = order.Side == Sides.Buy ? bestAsk : bestBid;
 
-				if (opposite is not decimal opp || (order.Side == Sides.Buy ? opp > order.Price : opp < order.Price))
-					continue;
-			}
+			if (price is null || (order.Side == Sides.Buy ? price > order.Price : price < order.Price))
+				continue;
+
+			// Only a passive order waits for a trade through its price. A newly
+			// submitted marketable limit can always take displayed liquidity.
+			if (!Settings.MatchOnTouch && price == order.Price)
+				continue;
 
 			// At its own price, because a resting order is the passive side and the passive side sets
 			// what a trade prints at. For the market to reach past this order, everything it is standing
@@ -531,16 +543,14 @@ public class MarketEmulator : BaseLogReceiver, IMarketEmulator
 		foreach (var (order, fillPrice) in toFill)
 			FillRestingOrder(order, state, fillPrice, time, results);
 
-		if (state.HasDepthSubscription)
+		if (publishDepth && state.HasDepthSubscription)
 			results.Add(state.OrderBook.ToMessage(time, time));
 	}
 
 	private void FillRestingOrder(EmulatorOrder order, SecurityState state, decimal fillPrice, DateTime time, List<Message> results)
 	{
-		// The market has traded through this resting limit. In a backtest the order is assumed to
-		// fill fully (not limited by the synthesized tick volume, which on fractional data would
-		// split one order into many micro-fills) at the passed price - the traded price for a tick
-		// or the current opposite best for a quote, both of which sit inside the current candle.
+		// Once the market reaches a resting order, only its outstanding balance can fill.
+		// The triggering observation is not a second aggressive order with a volume cap.
 		var volume = order.Balance;
 
 		state.OrderBook.RemoveQuote(order.TransactionId, order.Side, order.Price);
@@ -591,10 +601,32 @@ public class MarketEmulator : BaseLogReceiver, IMarketEmulator
 		AddPortfolioUpdate(portfolio, time, results);
 	}
 
-	private void ProcessOrderRegister(OrderRegisterMessage regMsg, List<Message> results)
+	private void SubmitOrderRequest(Message message, List<Message> results)
 	{
-		// One matcher, whatever the input was: candles reach the book through ReplayCandle.
-		_engine.ProcessOrderRegister(regMsg, results);
+		var latency = Settings.Latency;
+
+		if (latency == TimeSpan.Zero)
+			ProcessOrderRequest(message, results);
+		else
+		{
+			var order = message.Clone();
+			order.LocalTime = (message.LocalTime == default ? _currentTime : message.LocalTime) + latency;
+			_pendingOrders.Enqueue(order.LocalTime.Ticks, order);
+		}
+	}
+
+	private void ProcessOrderRequest(Message message, List<Message> results)
+	{
+		// Decide once at arrival, before matching can reserve funds or consume liquidity.
+		var percent = Settings.Failing;
+		if (message.Type == MessageTypes.OrderRegister && percent > 0 && (percent == 100 || RandomProvider.ShouldFail(percent)))
+		{
+			var error = new InvalidOperationException($"{LocalizedStrings.Emulator}: {LocalizedStrings.OrderFail} ({LocalizedStrings.ErrorPercent}: {percent}%)");
+			results.Add(CreateOrderResponse((OrderRegisterMessage)message, OrderStates.Failed, error: error));
+			return;
+		}
+
+		_engine.ProcessMessage(message, results);
 	}
 
 	private void ProcessTime(DateTime time, List<Message> results)
@@ -653,6 +685,8 @@ public class MarketEmulator : BaseLogReceiver, IMarketEmulator
 	private void Reset()
 	{
 		_securityEmulators.Clear();
+		_pendingOrders.Clear();
+		_currentTime = default;
 		_lastInputTime = default;
 
 		// Reset engine state (clears security states, portfolio manager, stop orders, id generators)
