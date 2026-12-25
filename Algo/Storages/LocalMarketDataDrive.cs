@@ -738,13 +738,14 @@ public class LocalMarketDataDrive : BaseMarketDataDrive
 		}
 	}
 
-	private void ResetDrives()
+	private void ResetDrives(Index index = null)
 	{
+		// Open storages must see the new index when they next populate their date lists.
+		using (_indexLock.EnterScope())
+			_index = index;
+
 		using (_drives.EnterScope())
 			_drives.Values.ForEach(d => d.ResetCache());
-
-		using (_indexLock.EnterScope())
-			_index = null;
 
 		using (_dataTypesSync.EnterScope())
 			_dataTypesCache.Clear();
@@ -1228,9 +1229,7 @@ public class LocalMarketDataDrive : BaseMarketDataDrive
 			}
 		}
 
-		using (_indexLock.EnterScope())
-			_index = index;
-
+		ResetDrives(index);
 		SaveIndex(index);
 
 		logs?.LogInfo("Index saved.");

@@ -102,6 +102,8 @@ public static class FieldMappingRegistry
 			fields.Add(new FieldMapping<ExecutionMessage, TimeInForce>(nameof(ExecutionMessage.TimeInForce), () => LocalizedStrings.TimeInForce, () => LocalizedStrings.ExecutionConditionDesc, (i, v) => i.TimeInForce = v) { IsRequired = false });
 			fields.Add(new FieldMapping<ExecutionMessage, long>(nameof(ExecutionMessage.TradeId), () => LocalizedStrings.IdTrade, () => LocalizedStrings.TradeId, (i, v) => i.TradeId = v) { IsRequired = true });
 			fields.Add(new FieldMapping<ExecutionMessage, decimal>(nameof(ExecutionMessage.TradePrice), () => LocalizedStrings.TradePrice, () => LocalizedStrings.TradePrice, (i, v) => i.TradePrice = v) { IsRequired = true });
+			fields.Add(new FieldMapping<ExecutionMessage, decimal>(nameof(ExecutionMessage.TradeVolume), () => LocalizedStrings.VolumeTrade, () => LocalizedStrings.TradeVolumeDesc, (i, v) => i.TradeVolume = v));
+			fields.Add(new FieldMapping<ExecutionMessage, decimal>(nameof(ExecutionMessage.Balance), () => LocalizedStrings.Balance, () => LocalizedStrings.OrderBalance, (i, v) => i.Balance = v));
 			fields.Add(new FieldMapping<ExecutionMessage, decimal>(nameof(ExecutionMessage.OpenInterest), () => LocalizedStrings.OpenInterest, () => LocalizedStrings.OpenInterestDesc, (i, v) => i.OpenInterest = v));
 		}
 		else if (dataType == DataType.Transactions)
@@ -230,13 +232,7 @@ public static class FieldMappingRegistry
 			{
 				var field = f;
 
-				fields.Add(new FieldMapping<Level1ChangeMessage, object>(GetChangesField(field), () => field.GetDisplayName(), () => field.GetFieldDescription(), field.ToType(), (i, v) =>
-				{
-					if (v is decimal d && d == 0m)
-						return;
-
-					i.Changes.Add(field, v);
-				}));
+				fields.Add(new FieldMapping<Level1ChangeMessage, object>(GetChangesField(field), () => field.GetDisplayName(), () => field.GetFieldDescription(), field.ToType(), (i, v) => i.Changes.Add(field, v)));
 			}
 		}
 		else if (dataType == DataType.PositionChanges)
@@ -256,13 +252,7 @@ public static class FieldMappingRegistry
 			{
 				var field = f;
 
-				fields.Add(new FieldMapping<PositionChangeMessage, object>(GetChangesField(field), () => field.GetDisplayName(), () => field.GetFieldDescription(), field.ToType(), (i, v) =>
-				{
-					if (v is decimal d && d == 0m)
-						return;
-
-					i.Changes.Add(field, v);
-				}));
+				fields.Add(new FieldMapping<PositionChangeMessage, object>(GetChangesField(field), () => field.GetDisplayName(), () => field.GetFieldDescription(), field.ToType(), (i, v) => i.Changes.Add(field, v)));
 			}
 		}
 		else if (dataType == DataType.News)

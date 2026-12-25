@@ -83,7 +83,7 @@ public class TemplateTxtRegistry : IAsyncPersistable
 		Description = LocalizedStrings.TemplateTxtOrderLogKey,
 		GroupName = LocalizedStrings.GeneralKey,
 		Order = 5)]
-	public string TemplateTxtOrderLog { get; set; } = "{ServerTime:default:yyyyMMdd};{ServerTime:default:HH:mm:ss.ffffff};{IsSystem};{OrderId};{OrderPrice};{OrderVolume};{Side};{OrderState};{TimeInForce};{TradeId};{TradePrice}";
+	public string TemplateTxtOrderLog { get; set; } = "{ServerTime:default:yyyyMMdd};{ServerTime:default:HH:mm:ss.ffffff};{IsSystem};{OrderId};{OrderPrice};{OrderVolume};{Side};{OrderState};{TimeInForce};{TradeId};{TradePrice};{TradeVolume};{Balance}";
 
 	/// <summary>
 	/// Transactions txt export template.

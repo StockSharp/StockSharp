@@ -18,6 +18,32 @@ public class SecurityMappingManagerTests : BaseTestClass
 	#region ProcessInMessage Tests
 
 	[TestMethod]
+	public void SpecialIdentifiersAreNeverRewrittenByAdapterMappings()
+	{
+		var manager = new SecurityMappingManager(CreateProvider(), () => throw new InvalidOperationException("Special identifiers must bypass mapping."), null);
+
+		foreach (var special in new[] { SecurityId.News, SecurityId.Money })
+		{
+			var subscription = new MarketDataMessage { TransactionId = 1, SecurityId = special, IsSubscribe = true, DataType2 = DataType.News };
+			var (request, send) = manager.ProcessInMessage(subscription);
+			send.AssertTrue();
+			request.AssertSame(subscription);
+			subscription.SecurityId.AssertEqual(special);
+
+			var security = new SecurityMessage { SecurityId = special };
+			var (response, forward) = manager.ProcessOutMessage(security);
+			forward.AssertTrue();
+			response.AssertSame(security);
+			security.SecurityId.AssertEqual(special);
+		}
+
+		var news = new NewsMessage { SecurityId = SecurityId.News, Headline = "News" };
+		var (item, sendNews) = manager.ProcessOutMessage(news);
+		sendNews.AssertTrue();
+		item.AssertSame(news);
+	}
+
+	[TestMethod]
 	public void ProcessInMessage_SecurityLookupMessage_PassesThrough()
 	{
 		var provider = CreateProvider();

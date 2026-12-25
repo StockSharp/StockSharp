@@ -211,6 +211,8 @@ public class ImportTests : BaseTestClass
 			allFields.First(f => f.Name == "TimeInForce"),
 			allFields.First(f => f.Name == "TradeId"),
 			allFields.First(f => f.Name == "TradePrice"),
+			allFields.First(f => f.Name == "TradeVolume"),
+			allFields.First(f => f.Name == "Balance"),
 		};
 		return Import(DataType.OrderLog, true, security.RandomOrderLog(100), fields, _1mcs);
 	}
@@ -242,6 +244,24 @@ public class ImportTests : BaseTestClass
 		// merely pin the silent sub-second loss caused by the import TimeOfDay mapping
 		// lacking { Format = "hh:mm:ss.ffffff" } (FieldMappingRegistry.cs:250).
 		return Import(DataType.PositionChanges, false, security.RandomPositionChanges(100), fields, _1mcs);
+	}
+
+	[TestMethod]
+	public void PositionImportDistinguishesClosingFromAnOmittedQuantity()
+	{
+		var field = FieldMappingRegistry.CreateFields(DataType.PositionChanges)
+			.Single(f => f.Name == "Changes[CurrentValue]");
+		var update = new PositionChangeMessage();
+		field.ApplyFileValue(update, "");
+		update.Changes.ContainsKey(PositionChangeTypes.CurrentValue).AssertFalse();
+		field.ApplyFileValue(update, "0");
+		update.Changes.ContainsKey(PositionChangeTypes.CurrentValue).AssertTrue();
+		update.Changes[PositionChangeTypes.CurrentValue].AssertEqual(0m);
+
+		field.ZeroAsNull = true;
+		update = new PositionChangeMessage();
+		field.ApplyFileValue(update, "0");
+		update.Changes.ContainsKey(PositionChangeTypes.CurrentValue).AssertFalse();
 	}
 
 	[TestMethod]
@@ -1032,9 +1052,17 @@ public class ImportTests : BaseTestClass
 			allFields.First(f => f.Name == "TimeInForce"),
 			allFields.First(f => f.Name == "TradeId"),
 			allFields.First(f => f.Name == "TradePrice"),
+			allFields.First(f => f.Name == "TradeVolume"),
+			allFields.First(f => f.Name == "Balance"),
 		};
 
 		var ol = security.RandomOrderLog(100, _importDay);
+		ol[0].OrderState = OrderStates.Done;
+		ol[0].OrderVolume = 2.125m;
+		ol[0].TradeId = 71001;
+		ol[0].TradePrice = 100m;
+		ol[0].TradeVolume = 0.125m;
+		ol[0].Balance = 2m;
 
 		var registry = await ImportToStorageAsync(DataType.OrderLog, ol, fields, ol.Length);
 
@@ -1062,6 +1090,10 @@ public class ImportTests : BaseTestClass
 			actual.TimeInForce.AssertEqual(expected.TimeInForce);
 			actual.TradeId.AssertEqual(expected.TradeId);
 			actual.TradePrice.AssertEqual(expected.TradePrice);
+			actual.TradeVolume.AssertEqual(expected.TradeVolume);
+			actual.Balance.AssertEqual(expected.Balance);
+			actual.IsOrderLogMatched().AssertEqual(expected.HasTradeInfo);
+			actual.IsOrderLogCanceled().AssertEqual(expected.OrderState == OrderStates.Done && !expected.HasTradeInfo);
 		}
 	}
 
@@ -1103,6 +1135,11 @@ public class ImportTests : BaseTestClass
 		];
 
 		var level1 = security.RandomLevel1(count: 100);
+		// An explicit zero clears the best bid. An empty field leaves it unchanged.
+		level1[0].Changes.Clear();
+		level1[0].Changes.Add(Level1Fields.BestBidVolume, 1.125m);
+		level1[1].Changes.Clear();
+		level1[1].Changes.Add(Level1Fields.BestBidVolume, 0m);
 
 		for (var i = 0; i < level1.Length; i++)
 			level1[i].ServerTime = _importDay.AddSeconds(i);

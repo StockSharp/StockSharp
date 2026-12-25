@@ -653,6 +653,8 @@ public class ExecutionMessage : BaseSubscriptionIdMessage<ExecutionMessage>,
 	IOrderMessage IOrderLogMessage.Order => this;
 	ITickTradeMessage IOrderLogMessage.Trade => HasTradeInfo ? this : null;
 
+	long? IOrderMessage.Id => OrderId;
+	string IOrderMessage.StringId => OrderStringId;
 	OrderTypes? IOrderMessage.Type => OrderType;
 	decimal IOrderMessage.Price => OrderPrice;
 

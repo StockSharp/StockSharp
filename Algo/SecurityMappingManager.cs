@@ -73,6 +73,9 @@ public sealed class SecurityMappingManager(
 			{
 				var secMsg = (SecurityMessage)message;
 
+				if (secMsg.SecurityId.IsSpecial)
+					return (message, true);
+
 				var adapterId = secMsg.SecurityId.SetNativeId(null);
 
 				if (adapterId == default)
@@ -90,12 +93,9 @@ public sealed class SecurityMappingManager(
 			{
 				var newsMsg = (NewsMessage)message;
 
-				if (newsMsg.SecurityId != null)
+				if (newsMsg.SecurityId is { IsSpecial: false } securityId)
 				{
-					var adapterId = newsMsg.SecurityId.Value;
-
-					if (!adapterId.IsSpecial)
-						adapterId = adapterId.SetNativeId(null);
+					var adapterId = securityId.SetNativeId(null);
 
 					if (adapterId != default)
 					{
@@ -136,7 +136,7 @@ public sealed class SecurityMappingManager(
 
 	private void ReplaceSecurityId(SecurityMessage secMsg)
 	{
-		if (secMsg.SecurityId == default)
+		if (secMsg.SecurityId == default || secMsg.SecurityId.IsSpecial)
 			return;
 
 		var stockSharpId = secMsg.SecurityId.SetNativeId(null);

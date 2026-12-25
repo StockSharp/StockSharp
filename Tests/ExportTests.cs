@@ -355,6 +355,8 @@ public class ExportTests : BaseTestClass
 				Cell(item.TimeInForce),
 				Cell(item.TradeId),
 				Cell(item.TradePrice),
+				Cell(item.TradeVolume),
+				Cell(item.Balance),
 			}.JoinComma());
 		}
 
@@ -1027,6 +1029,22 @@ public class ExportTests : BaseTestClass
 			var arg = group.Key.arg;
 			await ExportAsync(DataType.Create(type, arg), group.ToArray(), _txtReg.TemplateTxtCandle);
 		}
+	}
+
+	[TestMethod]
+	public async Task IndicatorExportKeepsValuesWhenTheDataTypeSpecifiesTheIndicator()
+	{
+		var sma = new SimpleMovingAverage { Length = 2 };
+		var type = DataType.Create<IndicatorValue>(sma);
+		var value = new IndicatorValue
+		{
+			SecurityId = Helper.CreateSecurityId("TEST", "BOARD"),
+			Time = _contentDay,
+			Value = new DecimalIndicatorValue(sma, 123.45m, _contentDay) { IsFinal = true },
+		};
+
+		var rows = await ExportJsonAsync(type, new[] { value });
+		AreEqual(123.45m, (decimal)rows.Single()["value1"]);
 	}
 
 	[TestMethod]

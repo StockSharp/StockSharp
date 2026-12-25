@@ -1024,21 +1024,25 @@ public partial class Connector : BaseLogReceiver, IConnector
 			var code = idInfo.SecurityCode;
 			var board = ExchangeInfoProvider.GetOrCreateBoard(idInfo.BoardCode);
 
-			return new()
+			// A persistent store can serialize the new instrument as soon as the factory returns.
+			var created = new Security
 			{
 				Id = key,
 				Code = code,
 				Board = board,
 			};
-		}, cancellationToken);
 
-		if (_existingSecurities.TryAdd(security))
-			_added?.Invoke([security]);
+			changeSecurity(created);
+			return created;
+		}, cancellationToken);
 
 		if (isNew)
 			ExchangeInfoProvider.Save(security.Board);
+		else if (changeSecurity(security) && StorageAdapter is null)
+			await SecurityStorage.SaveAsync(security, OverrideSecurityData, cancellationToken);
 
-		changeSecurity(security);
+		if (_existingSecurities.TryAdd(security))
+			_added?.Invoke([security]);
 
 		return security;
 	}

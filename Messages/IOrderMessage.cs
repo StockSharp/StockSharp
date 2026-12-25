@@ -8,6 +8,16 @@ public interface IOrderMessage :
 	IGeneratedMessage, ISeqNumMessage, ICurrencyMessage, ISystemMessage
 {
 	/// <summary>
+	/// Order identifier, independent of the trade identifier on a combined execution.
+	/// </summary>
+	new long? Id => ((IComplexIdMessage)this).Id;
+
+	/// <summary>
+	/// String order identifier, independent of the trade identifier on a combined execution.
+	/// </summary>
+	new string StringId => ((IComplexIdMessage)this).StringId;
+
+	/// <summary>
 	/// <see cref="Sides"/>, or <see langword="null"/> when the message states none.
 	/// </summary>
 	Sides? Side { get; }

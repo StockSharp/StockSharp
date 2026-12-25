@@ -1194,7 +1194,7 @@ public static partial class Extensions
 		if (item == null)
 			throw new ArgumentNullException(nameof(item));
 
-		return item.OrderState == OrderStates.Active && item.TradePrice == null;
+		return item.OrderState == OrderStates.Active && !item.HasTradeInfo;
 	}
 
 	/// <summary>
@@ -1207,7 +1207,7 @@ public static partial class Extensions
 		if (item == null)
 			throw new ArgumentNullException(nameof(item));
 
-		return item.OrderState == OrderStates.Done && item.TradeVolume == null;
+		return item.OrderState == OrderStates.Done && !item.HasTradeInfo;
 	}
 
 	/// <summary>
@@ -1220,7 +1220,7 @@ public static partial class Extensions
 		if (item == null)
 			throw new ArgumentNullException(nameof(item));
 
-		return item.TradeVolume != null;
+		return item.HasTradeInfo;
 	}
 
 	private static class SettingGetters<TAdapter>

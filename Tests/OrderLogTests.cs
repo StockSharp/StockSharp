@@ -5,6 +5,35 @@ public class OrderLogTests : BaseTestClass
 {
 	private static readonly SecurityId _secId = Helper.CreateSecurityId();
 
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public void OrderAndTradeViewsKeepTheirOwnIdentifiers(bool hasTrade)
+	{
+		var message = CreateOrderLogMessage(77, "O-77");
+		if (hasTrade)
+		{
+			message.TradeId = 42;
+			message.TradeStringId = "T-42";
+		}
+
+		IOrderLogMessage entry = message;
+		AreEqual(77L, entry.Order.Id);
+		AreEqual("O-77", entry.Order.StringId);
+
+		if (hasTrade)
+		{
+			AreEqual(42L, entry.Trade.Id);
+			AreEqual("T-42", entry.Trade.StringId);
+		}
+		else
+			IsNull(entry.Trade);
+
+		IOrderMessage order = new Order { Id = 51, StringId = "O-51" };
+		AreEqual(51L, order.Id);
+		AreEqual("O-51", order.StringId);
+	}
+
 	private static ExecutionMessage CreateOrderLogMessage(
 		long? orderId = null,
 		string orderStringId = null,
@@ -29,6 +58,32 @@ public class OrderLogTests : BaseTestClass
 			ServerTime = DateTime.UtcNow,
 			LocalTime = DateTime.UtcNow
 		};
+	}
+
+	[TestMethod]
+	public void TradeWithoutQuantityDoesNotRemoveAnOrder()
+	{
+		IOrderLogMarketDepthBuilder builder = new OrderLogMarketDepthBuilder(_secId);
+		builder.Update(CreateOrderLogMessage(orderId: 4801, volume: 2.125m)).AssertNotNull();
+
+		var fill = CreateOrderLogMessage(orderId: 4801, volume: 2.125m, orderState: OrderStates.Done);
+		fill.TradeId = 71001;
+		fill.TradePrice = 100m;
+		fill.IsOrderLogCanceled().AssertFalse();
+		fill.IsOrderLogMatched().AssertTrue();
+
+		// A historical row can identify a fill without supplying its size.
+		builder.Update(fill).AssertNull();
+		builder.GetSnapshot(fill.ServerTime).Bids.Single().Volume.AssertEqual(2.125m);
+
+		fill.OrderState = OrderStates.Active;
+		fill.IsOrderLogRegistered().AssertFalse();
+		fill.Balance = 2m;
+		builder.Update(fill).Bids.Single().Volume.AssertEqual(2m);
+
+		var cancel = CreateOrderLogMessage(orderId: 4801, orderState: OrderStates.Done);
+		cancel.IsOrderLogCanceled().AssertTrue();
+		builder.Update(cancel).Bids.Single().Volume.AssertEqual(0m);
 	}
 
 	[TestMethod]

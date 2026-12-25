@@ -77,6 +77,37 @@ partial class StorageTests
 	}
 
 	[TestMethod]
+	public async Task RebuildingIndexRefreshesDatesOnAnAlreadyOpenStorage()
+	{
+		var fs = Helper.MemorySystem;
+		var drive = CreateDrive();
+		var id = new SecurityId { SecurityCode = "TEST", BoardCode = BoardCodes.Test };
+		var first = DateTime.UtcNow.Date.AddDays(-1);
+		var second = first.AddDays(1);
+		var token = CancellationToken;
+		const StorageFormats format = StorageFormats.Binary;
+		var storage = drive.GetStorageDrive(id, DataType.Ticks, format);
+
+		await SetupTestDataAsync(drive, id, DataType.Ticks, format, [first]);
+		await drive.BuildIndexAsync(null, (_, _) => { }, token);
+		(await storage.GetDatesAsync().ToArrayAsync(token)).Single().AssertEqual(first);
+
+		var dir = Path.Combine(drive.GetSecurityPath(id), LocalMarketDataDrive.GetDirName(second));
+		fs.CreateDirectory(dir);
+		var file = Path.Combine(dir, LocalMarketDataDrive.GetFileName(DataType.Ticks, format));
+		fs.WriteAllBytes(file, []);
+
+		await drive.BuildIndexAsync(null, (_, _) => { }, token);
+		var dates = await storage.GetDatesAsync().ToArrayAsync(token);
+		dates.Length.AssertEqual(2);
+		dates[1].AssertEqual(second);
+
+		fs.DeleteFile(file);
+		await drive.BuildIndexAsync(null, (_, _) => { }, token);
+		(await storage.GetDatesAsync().ToArrayAsync(token)).Single().AssertEqual(first);
+	}
+
+	[TestMethod]
 	public void Index_RemoveDate()
 	{
 		var index = new LocalMarketDataDrive.Index();

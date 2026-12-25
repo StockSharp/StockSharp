@@ -57,7 +57,7 @@ public abstract class BaseExporter(DataType dataType)
 				return Export(values.Cast(m => m.To<SecurityMessage>()), cancellationToken);
 			else if (DataType == DataType.PositionChanges)
 				return Export(values.Cast(m => m.To<PositionChangeMessage>()), cancellationToken);
-			else if (DataType == TraderHelper.IndicatorValue)
+			else if (DataType == TraderHelper.IndicatorValue || DataType.MessageType == typeof(IndicatorValue))
 				return Export(values.Cast(m => m.To<IndicatorValue>()), cancellationToken);
 			else if (DataType == DataType.BoardState)
 				return Export(values.Cast(m => m.To<BoardStateMessage>()), cancellationToken);

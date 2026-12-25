@@ -119,12 +119,20 @@ public class OrderLogMarketDepthBuilder : IOrderLogMarketDepthBuilder
 		}
 		else if (item.IsOrderLogMatched())
 		{
-			var volume = item.TradeVolume.Value;
-
 			QuoteChange? ProcessMatched<T>(T id, Dictionary<T, decimal> orders)
 			{
 				if (orders.TryGetValue(id, out var prevVolume))
 				{
+					// Legacy order logs can identify a trade without giving its size.
+					// Never subtract the original order quantity for a partial fill.
+					if (item.TradeVolume is not decimal volume)
+					{
+						if (item.Balance is not decimal balance || balance < 0 || balance > prevVolume)
+							return null;
+
+						volume = prevVolume - balance;
+					}
+
 					orders[id] = prevVolume - volume;
 
 					if (quotes.TryGetValue(item.OrderPrice, out var quote))

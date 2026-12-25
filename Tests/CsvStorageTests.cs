@@ -41,6 +41,56 @@ public class CsvStorageTests : BaseTestClass
 		return (fs, fs.GetSubTemp(name));
 	}
 
+	private sealed class DefinitionConnector(ISecurityStorage storage)
+		: Connector(storage, new InMemoryPositionStorage(), new InMemoryExchangeInfoProvider())
+	{
+		public ValueTask ReceiveAsync(SecurityMessage definition, CancellationToken token)
+			=> OnProcessMessage(definition, token);
+	}
+
+	[TestMethod]
+	public Task ConnectorPersistsNewSecurityDetails() => CheckDefinitionAsync(false, true);
+
+	[TestMethod]
+	public Task ConnectorPersistsDetailsForAnExistingIdentifier() => CheckDefinitionAsync(true, true);
+
+	[TestMethod]
+	public Task ConnectorKeepsExistingFieldsWhenDefinitionUpdatesAreDisabled() => CheckDefinitionAsync(true, false);
+
+	private async Task CheckDefinitionAsync(bool existing, bool update)
+	{
+		var token = CancellationToken;
+		await using var executor = CreateExecutor(token);
+		var (files, path) = CreateFs("instruments");
+		await using var source = new CsvEntityRegistry(files, path, executor);
+		await source.InitAsync(token);
+		using var connector = new DefinitionConnector(source.Securities) { UpdateSecurityByDefinition = update };
+		var id = new SecurityId { SecurityCode = "BTCUSDT", BoardCode = "BNB" };
+
+		if (existing)
+		{
+			await connector.GetSecurityAsync(id, token);
+			await FlushAsync(executor, token);
+		}
+
+		await connector.ReceiveAsync(new SecurityMessage
+		{
+			SecurityId = id,
+			PriceStep = 0.01m,
+			VolumeStep = 0.00001m,
+			SecurityType = SecurityTypes.CryptoCurrency,
+		}, token);
+		await FlushAsync(executor, token);
+
+		await using var reopened = new CsvEntityRegistry(files, path, executor);
+		IsTrue((await reopened.InitAsync(token)).Count == 0);
+		var saved = await reopened.Securities.LookupByIdAsync(id, token);
+		IsNotNull(saved);
+		AreEqual(update ? 0.01m : (decimal?)null, saved.PriceStep);
+		AreEqual(update ? 0.00001m : (decimal?)null, saved.VolumeStep);
+		AreEqual(update ? SecurityTypes.CryptoCurrency : (SecurityTypes?)null, saved.Type);
+	}
+
 	#region CsvPortfolioMessageAdapterProvider Tests
 
 	[TestMethod]
@@ -2299,6 +2349,63 @@ public class CsvStorageTests : BaseTestClass
 		}
 
 		await registry.DisposeAsync();
+	}
+
+	[TestMethod]
+	public async Task ExchangeBoardList_RestoresSessionBoundariesAndExceptions()
+	{
+		var token = CancellationToken;
+		var executor = CreateExecutor(token);
+		var (fs, path) = CreateFs();
+		var holiday = new DateTime(2026, 12, 25);
+		var shortened = new DateTime(2026, 12, 31);
+
+		static Range<TimeSpan> Session(int from, int to)
+			=> new(TimeSpan.FromHours(from), new TimeSpan(to, 59, 59));
+
+		await using (var source = new CsvEntityRegistry(fs, path, executor))
+		{
+			await source.InitAsync(token);
+			var exchange = new Exchange { Name = "EX", CountryCode = CountryCodes.RU };
+			source.Exchanges.Add(exchange);
+			source.ExchangeBoards.Add(new ExchangeBoard
+			{
+				Code = "CALENDAR",
+				Exchange = exchange,
+				TimeZone = TimeZoneInfo.Utc,
+				WorkingTime = new()
+				{
+					IsEnabled = true,
+					Periods =
+					[
+						new()
+						{
+							Till = shortened,
+							Times = [Session(9, 18)],
+							SpecialDays = { [DayOfWeek.Monday] = [Session(10, 17)] },
+						}
+					],
+					SpecialDays = { [holiday] = [], [shortened] = [Session(10, 13)] },
+				},
+			});
+			await FlushAsync(executor, token);
+		}
+
+		await using var reopened = new CsvEntityRegistry(fs, path, executor);
+		await reopened.InitAsync(token);
+		var hours = reopened.ExchangeBoards.ReadById("CALENDAR").WorkingTime;
+
+		bool IsOpen(int day, int hour, int minute = 0, int second = 0)
+			=> hours.IsWorkingTime(new DateTime(2026, 12, day, hour, minute, second), out _, out _);
+
+		IsTrue(IsOpen(24, 18, 59, 59));
+		IsFalse(IsOpen(24, 19));
+		IsFalse(IsOpen(25, 12));
+		IsFalse(IsOpen(28, 9));
+		IsTrue(IsOpen(28, 17, 59, 59));
+		IsFalse(IsOpen(28, 18));
+		IsTrue(IsOpen(31, 13, 59, 59));
+		IsFalse(IsOpen(31, 14));
 	}
 
 	[TestMethod]
