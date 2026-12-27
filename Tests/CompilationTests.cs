@@ -2067,14 +2067,25 @@ public class CompilationTests : BaseTestClass
 		=> PythonCompile<Strategy>("Backtest/sma_strategy.py", false);
 
 	[TestMethod]
-	public Task PythonIndicator()
-		=> PythonCompile<IIndicator>("Indicator/empty_indicator.py", false);
+	public async Task PythonIndicator()
+	{
+		var indicator = await PythonCompile<IIndicator>("Indicator/empty_indicator.py", false);
+		var settings = await indicator.SaveAsync(CancellationToken);
+		settings.SetValue("Change", 35);
+
+		await indicator.LoadAsync(settings, CancellationToken);
+		(await indicator.SaveAsync(CancellationToken)).GetValue<int>("Change").AssertEqual(35);
+
+		settings.Remove("Change");
+		await indicator.LoadAsync(settings, CancellationToken);
+		(await indicator.SaveAsync(CancellationToken)).GetValue<int>("Change").AssertEqual(35);
+	}
 
 	[TestMethod]
 	public Task PythonDiagramElem()
 		=> PythonCompile<DiagramExternalElement>("Custom/empty_diagram_element.py", false, InvokeDiagramElem);
 
-	private async Task PythonCompile<T>(string fileName, bool recompile, Action<Type, T> custom = null)
+	private async Task<T> PythonCompile<T>(string fileName, bool recompile, Action<Type, T> custom = null)
 		where T : IAsyncPersistable
 	{
 		var token = CancellationToken;
@@ -2147,6 +2158,7 @@ public class CompilationTests : BaseTestClass
 		custom?.Invoke(type, instance);
 
 		await pythonClass.LoadAsync(await pythonClass.SaveAsync(CancellationToken), CancellationToken);
+		return pythonClass;
 	}
 
 	private static readonly string _pythonCommonFolder = "../../../../Algo.Analytics.Python/common";

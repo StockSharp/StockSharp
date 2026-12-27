@@ -1,12 +1,16 @@
 import clr
 import random
 
+clr.AddReference("Ecng.Serialization")
 clr.AddReference("StockSharp.BusinessEntities")
 clr.AddReference("StockSharp.Algo")
 clr.AddReference("StockSharp.Algo.Indicators")
 
+from Ecng.Serialization import SettingsStorageExtensions
 from StockSharp.Algo.Indicators import BaseIndicator, DecimalIndicatorValue
 from indicator_extensions import *
+
+clr.ImportExtensions(SettingsStorageExtensions)
 
 class empty_indicator(BaseIndicator):
     """
