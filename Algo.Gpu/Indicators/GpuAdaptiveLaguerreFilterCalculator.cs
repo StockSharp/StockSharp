@@ -162,10 +162,14 @@ public class GpuAdaptiveLaguerreFilterCalculator : GpuIndicatorCalculatorBase<Ad
 			var candle = flatCandles[globalIdx];
 			var price = ExtractPrice(candle, priceType);
 
-			l0 = gamma1 * price + gamma * l0;
-			l1 = -gamma * l0 + l0 + gamma * l1;
-			l2 = -gamma * l1 + l1 + gamma * l2;
-			l3 = -gamma * l2 + l2 + gamma * l3;
+			var prevL0 = l0;
+			var prevL1 = l1;
+			var prevL2 = l2;
+
+			l0 = gamma1 * price + gamma * prevL0;
+			l1 = -gamma * l0 + prevL0 + gamma * l1;
+			l2 = -gamma * l1 + prevL1 + gamma * l2;
+			l3 = -gamma * l2 + prevL2 + gamma * l3;
 
 			var filteredValue = (l0 + 2 * l1 + 2 * l2 + l3) / 6;
 
