@@ -1,0 +1,116 @@
+{
+	"Version": "1.0",
+	"Scheme": {
+		"SchemaVersion": 1,
+		"Composition": {"TypeId": "e5ff66ab-f080-4e87-9417-796bffdde22c", "Parameters": {"Name": {"Value": "Grid"}}},
+		"Model": {
+			"Nodes": [
+				{"Key": "Candles", "TypeId": "3d773273-0cee-4d40-8eef-acded2d07ab8",
+					"Settings": {"Parameters": {
+						"Series": {"Value": {"type": "StockSharp.Messages.DataType, StockSharp.Messages", "settings": {"MessageType": "StockSharp.Messages.TimeFrameCandleMessage, StockSharp.Messages", "Arg": {"type": "System.TimeSpan, System.Private.CoreLib", "value": "00-05-00"}}}},
+						"IsFinishedOnly": {"Value": true},
+						"AllowBuildFromSmallerTimeFrame": {"Value": true}
+					}}},
+				{"Key": "Security", "TypeId": "95b3aefe-23fd-4cee-b49e-09764f2ab2e2",
+					"Settings": {"Parameters": {"Type": {"Value": {"Type": "StockSharp.BusinessEntities.Security, StockSharp.BusinessEntities"}}}}},
+				{"Key": "OpenGrid", "TypeId": "51fdf3e6-36f7-454b-a706-d7b492110558",
+					"Settings": {"Parameters": {"TimeBegin": {"Value": "07:05:00"}, "TimeEnd": {"Value": "07:05:00"}}}},
+				{"Key": "Volume", "TypeId": "95b3aefe-23fd-4cee-b49e-09764f2ab2e2",
+					"Settings": {"Parameters": {
+						"Type": {"Value": {"Type": "StockSharp.Messages.Unit, StockSharp.Messages"}},
+						"Value": {"Value": {"type": "StockSharp.Messages.Unit, StockSharp.Messages", "settings": {"Type": "Absolute", "Value": 1.0}}}
+					}}},
+				{"Key": "CloseGrid", "TypeId": "51fdf3e6-36f7-454b-a706-d7b492110558",
+					"Settings": {"Parameters": {"TimeBegin": {"Value": "16:00:00"}, "TimeEnd": {"Value": "16:00:00"}}}},
+				{"Key": "CancelBuys", "TypeId": "5fc4b091-50f2-43a2-b17b-d5786807d674", "Settings": {"Parameters": {"Direction": {"Value": "Buy"}}}},
+				{"Key": "Bid326", "TypeId": "95b3aefe-23fd-4cee-b49e-09764f2ab2e2",
+					"Settings": {"Parameters": {
+						"Type": {"Value": {"Type": "StockSharp.Messages.Unit, StockSharp.Messages"}},
+						"Value": {"Value": {"type": "StockSharp.Messages.Unit, StockSharp.Messages", "settings": {"Type": "Absolute", "Value": 326.0}}}
+					}}},
+				{"Key": "Buy326", "TypeId": "3038ff97-d9c6-4ef5-8a8b-280e4c754cb8",
+					"Settings": {"Parameters": {"Direction": {"Value": "Buy"}, "IsMarket": {"Value": false}}}},
+				{"Key": "Ask327", "TypeId": "95b3aefe-23fd-4cee-b49e-09764f2ab2e2",
+					"Settings": {"Parameters": {
+						"Type": {"Value": {"Type": "StockSharp.Messages.Unit, StockSharp.Messages"}},
+						"Value": {"Value": {"type": "StockSharp.Messages.Unit, StockSharp.Messages", "settings": {"Type": "Absolute", "Value": 327.0}}}
+					}}},
+				{"Key": "Sell327", "TypeId": "3038ff97-d9c6-4ef5-8a8b-280e4c754cb8",
+					"Settings": {"Parameters": {"Direction": {"Value": "Sell"}, "IsMarket": {"Value": false}}}},
+				{"Key": "Bid325", "TypeId": "95b3aefe-23fd-4cee-b49e-09764f2ab2e2",
+					"Settings": {"Parameters": {
+						"Type": {"Value": {"Type": "StockSharp.Messages.Unit, StockSharp.Messages"}},
+						"Value": {"Value": {"type": "StockSharp.Messages.Unit, StockSharp.Messages", "settings": {"Type": "Absolute", "Value": 325.0}}}
+					}}},
+				{"Key": "Buy325", "TypeId": "3038ff97-d9c6-4ef5-8a8b-280e4c754cb8",
+					"Settings": {"Parameters": {"Direction": {"Value": "Buy"}, "IsMarket": {"Value": false}}}},
+				{"Key": "Ask326", "TypeId": "95b3aefe-23fd-4cee-b49e-09764f2ab2e2",
+					"Settings": {"Parameters": {
+						"Type": {"Value": {"Type": "StockSharp.Messages.Unit, StockSharp.Messages"}},
+						"Value": {"Value": {"type": "StockSharp.Messages.Unit, StockSharp.Messages", "settings": {"Type": "Absolute", "Value": 326.0}}}
+					}}},
+				{"Key": "Sell326", "TypeId": "3038ff97-d9c6-4ef5-8a8b-280e4c754cb8",
+					"Settings": {"Parameters": {"Direction": {"Value": "Sell"}, "IsMarket": {"Value": false}}}},
+				{"Key": "Bid324", "TypeId": "95b3aefe-23fd-4cee-b49e-09764f2ab2e2",
+					"Settings": {"Parameters": {
+						"Type": {"Value": {"Type": "StockSharp.Messages.Unit, StockSharp.Messages"}},
+						"Value": {"Value": {"type": "StockSharp.Messages.Unit, StockSharp.Messages", "settings": {"Type": "Absolute", "Value": 324.0}}}
+					}}},
+				{"Key": "Buy324", "TypeId": "3038ff97-d9c6-4ef5-8a8b-280e4c754cb8",
+					"Settings": {"Parameters": {"Direction": {"Value": "Buy"}, "IsMarket": {"Value": false}}}},
+				{"Key": "Ask325", "TypeId": "95b3aefe-23fd-4cee-b49e-09764f2ab2e2",
+					"Settings": {"Parameters": {
+						"Type": {"Value": {"Type": "StockSharp.Messages.Unit, StockSharp.Messages"}},
+						"Value": {"Value": {"type": "StockSharp.Messages.Unit, StockSharp.Messages", "settings": {"Type": "Absolute", "Value": 325.0}}}
+					}}},
+				{"Key": "Sell325", "TypeId": "3038ff97-d9c6-4ef5-8a8b-280e4c754cb8",
+					"Settings": {"Parameters": {"Direction": {"Value": "Sell"}, "IsMarket": {"Value": false}}}},
+				{"Key": "Bid300", "TypeId": "95b3aefe-23fd-4cee-b49e-09764f2ab2e2",
+					"Settings": {"Parameters": {
+						"Type": {"Value": {"Type": "StockSharp.Messages.Unit, StockSharp.Messages"}},
+						"Value": {"Value": {"type": "StockSharp.Messages.Unit, StockSharp.Messages", "settings": {"Type": "Absolute", "Value": 300.0}}}
+					}}},
+				{"Key": "Buy300", "TypeId": "3038ff97-d9c6-4ef5-8a8b-280e4c754cb8",
+					"Settings": {"Parameters": {"Direction": {"Value": "Buy"}, "IsMarket": {"Value": false}}}},
+				{"Key": "Ask301", "TypeId": "95b3aefe-23fd-4cee-b49e-09764f2ab2e2",
+					"Settings": {"Parameters": {
+						"Type": {"Value": {"Type": "StockSharp.Messages.Unit, StockSharp.Messages"}},
+						"Value": {"Value": {"type": "StockSharp.Messages.Unit, StockSharp.Messages", "settings": {"Type": "Absolute", "Value": 301.0}}}
+					}}},
+				{"Key": "Sell301", "TypeId": "3038ff97-d9c6-4ef5-8a8b-280e4c754cb8",
+					"Settings": {"Parameters": {"Direction": {"Value": "Sell"}, "IsMarket": {"Value": false}}}}
+			],
+			"Links": [
+				{"From": "Security", "FromPort": "Output", "To": "Candles", "ToPort": "Security"},
+				{"From": "Candles", "FromPort": "Output", "To": "OpenGrid", "ToPort": "Time"},
+				{"From": "Candles", "FromPort": "Output", "To": "CloseGrid", "ToPort": "Time"},
+				{"From": "CloseGrid", "FromPort": "Output", "To": "CancelBuys", "ToPort": "Trigger"},
+				{"From": "Security", "FromPort": "Output", "To": "CancelBuys", "ToPort": "Security"},
+				{"From": "Bid326", "FromPort": "Output", "To": "Buy326", "ToPort": "Price"},
+				{"From": "Volume", "FromPort": "Output", "To": "Buy326", "ToPort": "Volume"},
+				{"From": "OpenGrid", "FromPort": "Output", "To": "Buy326", "ToPort": "Trigger"},
+				{"From": "Ask327", "FromPort": "Output", "To": "Sell327", "ToPort": "Price"},
+				{"From": "Volume", "FromPort": "Output", "To": "Sell327", "ToPort": "Volume"},
+				{"From": "Buy326", "FromPort": "Matched", "To": "Sell327", "ToPort": "Trigger"},
+				{"From": "Bid325", "FromPort": "Output", "To": "Buy325", "ToPort": "Price"},
+				{"From": "Volume", "FromPort": "Output", "To": "Buy325", "ToPort": "Volume"},
+				{"From": "OpenGrid", "FromPort": "Output", "To": "Buy325", "ToPort": "Trigger"},
+				{"From": "Ask326", "FromPort": "Output", "To": "Sell326", "ToPort": "Price"},
+				{"From": "Volume", "FromPort": "Output", "To": "Sell326", "ToPort": "Volume"},
+				{"From": "Buy325", "FromPort": "Matched", "To": "Sell326", "ToPort": "Trigger"},
+				{"From": "Bid324", "FromPort": "Output", "To": "Buy324", "ToPort": "Price"},
+				{"From": "Volume", "FromPort": "Output", "To": "Buy324", "ToPort": "Volume"},
+				{"From": "OpenGrid", "FromPort": "Output", "To": "Buy324", "ToPort": "Trigger"},
+				{"From": "Ask325", "FromPort": "Output", "To": "Sell325", "ToPort": "Price"},
+				{"From": "Volume", "FromPort": "Output", "To": "Sell325", "ToPort": "Volume"},
+				{"From": "Buy324", "FromPort": "Matched", "To": "Sell325", "ToPort": "Trigger"},
+				{"From": "Bid300", "FromPort": "Output", "To": "Buy300", "ToPort": "Price"},
+				{"From": "Volume", "FromPort": "Output", "To": "Buy300", "ToPort": "Volume"},
+				{"From": "OpenGrid", "FromPort": "Output", "To": "Buy300", "ToPort": "Trigger"},
+				{"From": "Ask301", "FromPort": "Output", "To": "Sell301", "ToPort": "Price"},
+				{"From": "Volume", "FromPort": "Output", "To": "Sell301", "ToPort": "Volume"},
+				{"From": "Buy300", "FromPort": "Matched", "To": "Sell301", "ToPort": "Trigger"}
+			]
+		}
+	}
+}

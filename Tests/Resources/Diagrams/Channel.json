@@ -1,0 +1,85 @@
+{
+	"Version": "1.0",
+	"Scheme": {
+		"SchemaVersion": 1,
+		"Composition": {"TypeId": "e5ff66ab-f080-4e87-9417-796bffdde22c", "Parameters": {"Name": {"Value": "Channel"}}},
+		"Model": {
+			"Nodes": [
+				{"Key": "Candles", "TypeId": "3d773273-0cee-4d40-8eef-acded2d07ab8",
+					"Settings": {"Parameters": {
+						"Series": {"Value": {"type": "StockSharp.Messages.DataType, StockSharp.Messages", "settings": {"MessageType": "StockSharp.Messages.TimeFrameCandleMessage, StockSharp.Messages", "Arg": {"type": "System.TimeSpan, System.Private.CoreLib", "value": "00-05-00"}}}},
+						"IsFinishedOnly": {"Value": true},
+						"AllowBuildFromSmallerTimeFrame": {"Value": true}
+					}}},
+				{"Key": "Security", "TypeId": "95b3aefe-23fd-4cee-b49e-09764f2ab2e2",
+					"Settings": {"Parameters": {"Type": {"Value": {"Type": "StockSharp.BusinessEntities.Security, StockSharp.BusinessEntities"}}}}},
+				{"Key": "Close", "TypeId": "35c046c4-1b0f-4074-ac08-0c70850a8dcf",
+					"Settings": {"Parameters": {
+						"Type": {"Value": {"Type": "StockSharp.Messages.ICandleMessage, StockSharp.Messages"}},
+						"Property": {"Value": "ClosePrice"}
+					}}},
+				{"Key": "PreviousCandle", "TypeId": "835c9ae0-906a-48d6-9e20-a332b6350fd0",
+					"Settings": {"Parameters": {
+						"Type": {"Value": {"Type": "StockSharp.Messages.ICandleMessage, StockSharp.Messages"}},
+						"Shift": {"Value": 1},
+						"IsFinishedOnly": {"Value": true}
+					}}},
+				{"Key": "Highest", "TypeId": "f56c74af-7c39-464a-8b90-4eff4c8760b1",
+					"Settings": {"Parameters": {
+						"Type": {"Value": {"Id": "StockSharp.Algo.Indicators.Highest, StockSharp.Algo.Indicators"}},
+						"IsFormed": {"Value": true},
+						"Length": {"Value": 12}
+					}}},
+				{"Key": "Lowest", "TypeId": "f56c74af-7c39-464a-8b90-4eff4c8760b1",
+					"Settings": {"Parameters": {
+						"Type": {"Value": {"Id": "StockSharp.Algo.Indicators.Lowest, StockSharp.Algo.Indicators"}},
+						"IsFormed": {"Value": true},
+						"Length": {"Value": 6}
+					}}},
+				{"Key": "EntrySignal", "TypeId": "f0edcbdf-41cb-442b-896c-332dac3caae3",
+					"Settings": {"Parameters": {"Expression": {"Value": "p - h"}, "Validation": {"Value": "p > h"}}}},
+				{"Key": "ExitSignal", "TypeId": "f0edcbdf-41cb-442b-896c-332dac3caae3",
+					"Settings": {"Parameters": {"Expression": {"Value": "l - p"}, "Validation": {"Value": "p < l"}}}},
+				{"Key": "EntryWindow", "TypeId": "51fdf3e6-36f7-454b-a706-d7b492110558",
+					"Settings": {"Parameters": {"TimeBegin": {"Value": "08:50:00"}, "TimeEnd": {"Value": "17:55:00"}}}},
+				{"Key": "ExitWindow", "TypeId": "51fdf3e6-36f7-454b-a706-d7b492110558",
+					"Settings": {"Parameters": {"TimeBegin": {"Value": "08:50:00"}, "TimeEnd": {"Value": "17:55:00"}}}},
+				{"Key": "SessionEnd", "TypeId": "51fdf3e6-36f7-454b-a706-d7b492110558",
+					"Settings": {"Parameters": {"TimeBegin": {"Value": "18:00:00"}, "TimeEnd": {"Value": "18:00:00"}}}},
+				{"Key": "CloseSignal", "TypeId": "ded60960-7595-461d-997f-8f6287adec2e",
+					"Settings": {"InputSocketIds": ["left", "right"], "Parameters": {"Operator": {"Value": "Or"}}}},
+				{"Key": "SingleEntry", "TypeId": "d9273c2c-6789-4ba8-a5c5-2b1eb4c4f006"},
+				{"Key": "Volume", "TypeId": "95b3aefe-23fd-4cee-b49e-09764f2ab2e2",
+					"Settings": {"Parameters": {
+						"Type": {"Value": {"Type": "StockSharp.Messages.Unit, StockSharp.Messages"}},
+						"Value": {"Value": {"type": "StockSharp.Messages.Unit, StockSharp.Messages", "settings": {"Type": "Absolute", "Value": 1.0}}}
+					}}},
+				{"Key": "OpenPosition", "TypeId": "953961cd-a9ba-4afe-ac38-e8b61f84b3be",
+					"Settings": {"Parameters": {"PosCondition": {"Value": "OpenPosition"}, "Direction": {"Value": "Buy"}, "Algorithm": {"Value": "MarketOrder"}}}},
+				{"Key": "ClosePosition", "TypeId": "953961cd-a9ba-4afe-ac38-e8b61f84b3be",
+					"Settings": {"Parameters": {"PosCondition": {"Value": "ClosePosition"}, "Algorithm": {"Value": "MarketOrder"}}}}
+			],
+			"Links": [
+				{"From": "Security", "FromPort": "Output", "To": "Candles", "ToPort": "Security"},
+				{"From": "Candles", "FromPort": "Output", "To": "Close", "ToPort": "Input"},
+				{"From": "Candles", "FromPort": "Output", "To": "PreviousCandle", "ToPort": "Input"},
+				{"From": "PreviousCandle", "FromPort": "Output", "To": "Highest", "ToPort": "Input"},
+				{"From": "PreviousCandle", "FromPort": "Output", "To": "Lowest", "ToPort": "Input"},
+				{"From": "Close", "FromPort": "Output", "To": "EntrySignal", "ToPort": "dynsock_p"},
+				{"From": "Highest", "FromPort": "Output", "To": "EntrySignal", "ToPort": "dynsock_h"},
+				{"From": "Close", "FromPort": "Output", "To": "ExitSignal", "ToPort": "dynsock_p"},
+				{"From": "Lowest", "FromPort": "Output", "To": "ExitSignal", "ToPort": "dynsock_l"},
+				{"From": "EntrySignal", "FromPort": "Output", "To": "EntryWindow", "ToPort": "Time"},
+				{"From": "ExitSignal", "FromPort": "Output", "To": "ExitWindow", "ToPort": "Time"},
+				{"From": "Candles", "FromPort": "Output", "To": "SessionEnd", "ToPort": "Time"},
+				{"From": "ExitWindow", "FromPort": "Output", "To": "CloseSignal", "ToPort": "left"},
+				{"From": "SessionEnd", "FromPort": "Output", "To": "CloseSignal", "ToPort": "right"},
+				{"From": "EntryWindow", "FromPort": "Output", "To": "SingleEntry", "ToPort": "Trigger"},
+				{"From": "CloseSignal", "FromPort": "Signal", "To": "SingleEntry", "ToPort": "Flag"},
+				{"From": "SingleEntry", "FromPort": "Output", "To": "OpenPosition", "ToPort": "Trigger"},
+				{"From": "Volume", "FromPort": "Output", "To": "OpenPosition", "ToPort": "Volume"},
+				{"From": "CloseSignal", "FromPort": "Signal", "To": "ClosePosition", "ToPort": "Trigger"}
+			]
+		}
+	}
+}

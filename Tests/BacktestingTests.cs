@@ -1354,7 +1354,7 @@ public class BacktestingTests : BaseTestClass
 	/// Uses <see cref="PassThroughMessageChannel"/> instead of <see cref="InMemoryMessageChannel"/>
 	/// to eliminate async background processing that causes non-determinism.
 	/// </summary>
-	private static HistoryEmulationConnector CreateDeterministicConnector(
+	internal static HistoryEmulationConnector CreateDeterministicConnector(
 		ISecurityProvider secProvider,
 		IPortfolioProvider pfProvider,
 		IStorageRegistry storageRegistry,

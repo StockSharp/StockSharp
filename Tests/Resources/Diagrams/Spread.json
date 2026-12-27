@@ -1,0 +1,92 @@
+{
+	"Version": "1.0",
+	"Scheme": {
+		"SchemaVersion": 1,
+		"Composition": {"TypeId": "e5ff66ab-f080-4e87-9417-796bffdde22c", "Parameters": {"Name": {"Value": "Spread"}}},
+		"Model": {
+			"Nodes": [
+				{"Key": "Sber", "TypeId": "95b3aefe-23fd-4cee-b49e-09764f2ab2e2",
+					"Settings": {"Parameters": {
+						"Type": {"Value": {"Type": "StockSharp.BusinessEntities.Security, StockSharp.BusinessEntities"}},
+						"Value": {"Value": "SBER@MICEX"}
+					}}},
+				{"Key": "Gazprom", "TypeId": "95b3aefe-23fd-4cee-b49e-09764f2ab2e2",
+					"Settings": {"Parameters": {
+						"Type": {"Value": {"Type": "StockSharp.BusinessEntities.Security, StockSharp.BusinessEntities"}},
+						"Value": {"Value": "GAZP@TQBR"}
+					}}},
+				{"Key": "SberBid", "TypeId": "44ab379b-f8dc-44d3-a343-0fbb5c3562da", "Settings": {"Parameters": {"ValueType": {"Value": "BestBidPrice"}}}},
+				{"Key": "GazpromAsk", "TypeId": "44ab379b-f8dc-44d3-a343-0fbb5c3562da", "Settings": {"Parameters": {"ValueType": {"Value": "BestAskPrice"}}}},
+				{"Key": "QuoteSync", "TypeId": "e569d5c4-7b9b-4f42-a190-0e454876ac79",
+					"Settings": {"in": [{"Id": "in 1", "Type": "StockSharp.Messages.Unit, StockSharp.Messages"}, {"Id": "in 2", "Type": "StockSharp.Messages.Unit, StockSharp.Messages"}], "Parameters": {"Interval": {"Value": "00:00:01"}, "ClearSockets": {"Value": true}, "Timeout": {"Value": "00:00:01"}}}},
+				{"Key": "OpenSpread", "TypeId": "f0edcbdf-41cb-442b-896c-332dac3caae3",
+					"Settings": {"Parameters": {"Expression": {"Value": "s - 2 * g"}, "Validation": {"Value": "s - 2 * g > 48.14"}}}},
+				{"Key": "SingleEntry", "TypeId": "d9273c2c-6789-4ba8-a5c5-2b1eb4c4f006"},
+				{"Key": "SberVolume", "TypeId": "95b3aefe-23fd-4cee-b49e-09764f2ab2e2",
+					"Settings": {"Parameters": {
+						"Type": {"Value": {"Type": "StockSharp.Messages.Unit, StockSharp.Messages"}},
+						"Value": {"Value": {"type": "StockSharp.Messages.Unit, StockSharp.Messages", "settings": {"Type": "Absolute", "Value": 1.0}}}
+					}}},
+				{"Key": "SellSber", "TypeId": "3038ff97-d9c6-4ef5-8a8b-280e4c754cb8",
+					"Settings": {"Parameters": {"Direction": {"Value": "Sell"}, "IsMarket": {"Value": true}}}},
+				{"Key": "GazpromVolume", "TypeId": "95b3aefe-23fd-4cee-b49e-09764f2ab2e2",
+					"Settings": {"Parameters": {
+						"Type": {"Value": {"Type": "StockSharp.Messages.Unit, StockSharp.Messages"}},
+						"Value": {"Value": {"type": "StockSharp.Messages.Unit, StockSharp.Messages", "settings": {"Type": "Absolute", "Value": 2.0}}}
+					}}},
+				{"Key": "BuyGazprom", "TypeId": "3038ff97-d9c6-4ef5-8a8b-280e4c754cb8",
+					"Settings": {"Parameters": {"Direction": {"Value": "Buy"}, "IsMarket": {"Value": true}}}},
+				{"Key": "CloseSpread", "TypeId": "f0edcbdf-41cb-442b-896c-332dac3caae3",
+					"Settings": {"Parameters": {"Expression": {"Value": "s - 2*g"}, "Validation": {"Value": "s - 2*g < 48.14"}}}},
+				{"Key": "ExitWindow", "TypeId": "51fdf3e6-36f7-454b-a706-d7b492110558",
+					"Settings": {"Parameters": {"TimeBegin": {"Value": "10:00:00"}, "TimeEnd": {"Value": "12:00:00"}}}},
+				{"Key": "SberFilled", "TypeId": "d9273c2c-6789-4ba8-a5c5-2b1eb4c4f006"},
+				{"Key": "HoldSberFill", "TypeId": "95b3aefe-23fd-4cee-b49e-09764f2ab2e2",
+					"Settings": {"Parameters": {"Type": {"Value": {"Type": "System.Boolean, System.Private.CoreLib"}}, "Value": {"Value": false}}}},
+				{"Key": "GazpromFilled", "TypeId": "d9273c2c-6789-4ba8-a5c5-2b1eb4c4f006"},
+				{"Key": "HoldGazpromFill", "TypeId": "95b3aefe-23fd-4cee-b49e-09764f2ab2e2",
+					"Settings": {"Parameters": {"Type": {"Value": {"Type": "System.Boolean, System.Private.CoreLib"}}, "Value": {"Value": false}}}},
+				{"Key": "BothFilled", "TypeId": "ded60960-7595-461d-997f-8f6287adec2e",
+					"Settings": {"InputSocketIds": ["left", "right"], "Parameters": {"Operator": {"Value": "And"}}}},
+				{"Key": "Exit", "TypeId": "d9273c2c-6789-4ba8-a5c5-2b1eb4c4f006"},
+				{"Key": "BuySber", "TypeId": "3038ff97-d9c6-4ef5-8a8b-280e4c754cb8",
+					"Settings": {"Parameters": {"Direction": {"Value": "Buy"}, "IsMarket": {"Value": true}}}},
+				{"Key": "SellGazprom", "TypeId": "3038ff97-d9c6-4ef5-8a8b-280e4c754cb8",
+					"Settings": {"Parameters": {"Direction": {"Value": "Sell"}, "IsMarket": {"Value": true}}}}
+			],
+			"Links": [
+				{"From": "Sber", "FromPort": "Output", "To": "SberBid", "ToPort": "Security"},
+				{"From": "SberBid", "FromPort": "Output", "To": "QuoteSync", "ToPort": "in 1"},
+				{"From": "QuoteSync", "FromPort": "out 1", "To": "OpenSpread", "ToPort": "dynsock_s"},
+				{"From": "Gazprom", "FromPort": "Output", "To": "GazpromAsk", "ToPort": "Security"},
+				{"From": "GazpromAsk", "FromPort": "Output", "To": "QuoteSync", "ToPort": "in 2"},
+				{"From": "QuoteSync", "FromPort": "out 2", "To": "OpenSpread", "ToPort": "dynsock_g"},
+				{"From": "OpenSpread", "FromPort": "Output", "To": "SingleEntry", "ToPort": "Trigger"},
+				{"From": "Sber", "FromPort": "Output", "To": "SellSber", "ToPort": "Security"},
+				{"From": "SberVolume", "FromPort": "Output", "To": "SellSber", "ToPort": "Volume"},
+				{"From": "SingleEntry", "FromPort": "Output", "To": "SellSber", "ToPort": "Trigger"},
+				{"From": "Gazprom", "FromPort": "Output", "To": "BuyGazprom", "ToPort": "Security"},
+				{"From": "GazpromVolume", "FromPort": "Output", "To": "BuyGazprom", "ToPort": "Volume"},
+				{"From": "SingleEntry", "FromPort": "Output", "To": "BuyGazprom", "ToPort": "Trigger"},
+				{"From": "QuoteSync", "FromPort": "out 1", "To": "CloseSpread", "ToPort": "dynsock_s"},
+				{"From": "QuoteSync", "FromPort": "out 2", "To": "CloseSpread", "ToPort": "dynsock_g"},
+				{"From": "CloseSpread", "FromPort": "Output", "To": "ExitWindow", "ToPort": "Time"},
+				{"From": "SellSber", "FromPort": "Matched", "To": "SberFilled", "ToPort": "Trigger"},
+				{"From": "SberFilled", "FromPort": "Output", "To": "HoldSberFill", "ToPort": "Input"},
+				{"From": "ExitWindow", "FromPort": "Output", "To": "HoldSberFill", "ToPort": "Trigger"},
+				{"From": "BuyGazprom", "FromPort": "Matched", "To": "GazpromFilled", "ToPort": "Trigger"},
+				{"From": "GazpromFilled", "FromPort": "Output", "To": "HoldGazpromFill", "ToPort": "Input"},
+				{"From": "ExitWindow", "FromPort": "Output", "To": "HoldGazpromFill", "ToPort": "Trigger"},
+				{"From": "HoldSberFill", "FromPort": "Output", "To": "BothFilled", "ToPort": "left"},
+				{"From": "HoldGazpromFill", "FromPort": "Output", "To": "BothFilled", "ToPort": "right"},
+				{"From": "BothFilled", "FromPort": "Signal", "To": "Exit", "ToPort": "Trigger"},
+				{"From": "Sber", "FromPort": "Output", "To": "BuySber", "ToPort": "Security"},
+				{"From": "SberVolume", "FromPort": "Output", "To": "BuySber", "ToPort": "Volume"},
+				{"From": "Exit", "FromPort": "Output", "To": "BuySber", "ToPort": "Trigger"},
+				{"From": "Gazprom", "FromPort": "Output", "To": "SellGazprom", "ToPort": "Security"},
+				{"From": "GazpromVolume", "FromPort": "Output", "To": "SellGazprom", "ToPort": "Volume"},
+				{"From": "Exit", "FromPort": "Output", "To": "SellGazprom", "ToPort": "Trigger"}
+			]
+		}
+	}
+}

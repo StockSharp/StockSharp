@@ -20,7 +20,7 @@ using StockSharp.Localization;
 /// to the same answer as the one that was saved.
 /// </summary>
 [TestClass]
-public class DiagramStrategyRoundTripTests : BaseTestClass
+public partial class DiagramStrategyRoundTripTests : BaseTestClass
 {
 	private static readonly DateTime _time = new(2026, 9, 9, 10, 0, 0, DateTimeKind.Utc);
 
@@ -634,9 +634,9 @@ public class DiagramStrategyRoundTripTests : BaseTestClass
 		return registry;
 	}
 
-	private async Task<SettingsStorage> SaveThroughText(ICompositionRegistry registry, CompositionDiagramElement composition)
+	private async Task<SettingsStorage> SaveThroughText(ICompositionRegistry registry, CompositionDiagramElement composition, bool includeCoordinates = true)
 	{
-		var text = await (await registry.SerializeAsync(composition, true, null, CancellationToken)).SerializeInvariantAsync(true, CancellationToken);
+		var text = await (await registry.SerializeAsync(composition, includeCoordinates, null, CancellationToken)).SerializeInvariantAsync(true, CancellationToken);
 		return await text.DeserializeInvariantAsync(CancellationToken);
 	}
 
@@ -1766,6 +1766,74 @@ public class DiagramStrategyRoundTripTests : BaseTestClass
 	#endregion
 
 	#region A sync element
+
+	/// <summary>
+	/// AND produces a boolean only when both inputs arrive in one cycle. A missing input produces no signal.
+	/// </summary>
+	/// <param name="separateMessages">Flush the first input before sending the second with the same timestamp.</param>
+	/// <param name="synchronize">Collect the inputs in the same one-second interval before AND.</param>
+	[TestMethod]
+	[CLSCompliant(false)]
+	[DataRow(false, false)]
+	[DataRow(true, false)]
+	[DataRow(true, true)]
+	public async Task AndRequiresBothInputsInOneProcessingCycle(bool separateMessages, bool synchronize)
+	{
+		var graph = new Graph();
+		using var strategy = graph.Strategy;
+		var first = new SourceDiagramElement(DiagramSocketType.Bool);
+		var second = new SourceDiagramElement(DiagramSocketType.Bool);
+		var result = new RecordingDiagramElement();
+		var condition = new LogicalConditionDiagramElement { Operator = LogicalConditionDiagramElement.Condition.And };
+		var gate = graph.Add(condition);
+		var sync = synchronize ? graph.Add(new SyncDiagramElement { Interval = TimeSpan.FromSeconds(1) }) : null;
+
+		void Connect(SourceDiagramElement source, int index)
+		{
+			var input = condition.InputSockets.ElementAt(index - 1).Id;
+			var node = graph.Add(source);
+			var output = SocketId(StaticSocketIds.Output);
+			if (sync == null)
+				graph.Link(node, output, gate, input);
+			else
+			{
+				graph.Link(node, output, sync, $"in {index}");
+				graph.Link(sync, $"out {index}", gate, input);
+			}
+		}
+
+		Connect(first, 1);
+		Connect(second, 2);
+		graph.Link(gate, SocketId(StaticSocketIds.Signal), graph.Add(result), SocketId(StaticSocketIds.Input));
+		await graph.Composition.PrepareAsync(CancellationToken);
+		graph.Composition.Start(_time);
+
+		void Send(DateTime time, bool left, bool right)
+		{
+			first.Emit(time, left);
+			if (separateMessages)
+				strategy.Flush(time);
+
+			second.Emit(time, right);
+			strategy.Flush(time);
+		}
+
+		Send(_time, true, true);
+		Send(_time.AddSeconds(2), true, false);
+		Send(_time.AddSeconds(4), false, true);
+		Send(_time.AddSeconds(6), false, false);
+
+		if (separateMessages && !synchronize)
+			AreEqual(0, result.Received.Count);
+		else
+		{
+			AreEqual(4, result.Received.Count);
+			IsTrue(result.Received[0].GetValue<bool>());
+			IsFalse(result.Received[1].GetValue<bool>());
+			IsFalse(result.Received[2].GetValue<bool>());
+			IsFalse(result.Received[3].GetValue<bool>());
+		}
+	}
 
 	private sealed class SyncRun
 	{
