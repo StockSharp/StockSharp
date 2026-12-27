@@ -259,6 +259,26 @@ public interface IMessageAdapter : IMessageTransport, IAsyncPersistable, ILogRec
 	ValueTask SendOutMessageAsync(Message message, CancellationToken cancellationToken);
 }
 
+/// <summary>Adapter that can obtain its credentials interactively before connecting.</summary>
+public interface IOAuthAdapter
+{
+	/// <summary>Authorize the current settings. Only apply credentials after successful approval.</summary>
+	Task AuthorizeAsync(IOAuthBrowser browser, CancellationToken cancellationToken);
+}
+
+/// <summary>Browser and user interaction supplied by the host of an OAuth adapter.</summary>
+public interface IOAuthBrowser
+{
+	/// <summary>Start a new sign-in for a registered service in the selected trading environment.</summary>
+	Task AuthorizeAsync(long serviceId, bool isDemo, CancellationToken cancellationToken);
+
+	/// <summary>Show the device code and open the verification page in the system browser.</summary>
+	Task OpenAsync(Uri verificationUri, string userCode, CancellationToken cancellationToken);
+
+	/// <summary>Open the authorization page and ask the user for the verifier returned by the provider.</summary>
+	Task<string> RequestVerifierAsync(Uri authorizationUri, CancellationToken cancellationToken);
+}
+
 /// <summary>
 /// Message adapter, provided <see cref="Key"/> and <see cref="Secret"/> properties.
 /// </summary>
