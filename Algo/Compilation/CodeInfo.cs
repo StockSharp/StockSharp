@@ -229,12 +229,13 @@ public class CodeInfo : NotifiableObject, IAsyncPersistable, IDisposable
 	/// Compile code.
 	/// </summary>
 	/// <param name="isTypeCompatible">Is type compatible.</param>
-	/// <param name="typeName">Type name.</param>
+	/// <param name="typeName">Required exported type name, or null to select the first compatible type.</param>
 	/// <param name="cancellationToken"><see cref="CancellationToken"/></param>
 	/// <returns><see cref="CompilationResult"/></returns>
 	public async Task<IEnumerable<CompilationError>> CompileAsync(Func<Type, bool> isTypeCompatible, string typeName, CancellationToken cancellationToken)
 	{
 		IsCompilable = false;
+		ObjectType = null;
 
 		var errors = new List<CompilationError>();
 
@@ -312,20 +313,18 @@ public class CodeInfo : NotifiableObject, IAsyncPersistable, IDisposable
 
 		if (asm is not null)
 		{
-			IsCompilable = true;
-			Assembly = asmBody;
-
 			try
 			{
-				ObjectType = asm.GetExportedTypes().TryFindType(isTypeCompatible, typeName);
-			}
-			catch (Exception ex)
-			{
-				errors.Add(ex.ToError());
-			}
+				var type = asm.GetExportedTypes().TryFindType(isTypeCompatible, typeName);
 
-			try
-			{
+				if (type is null || (!typeName.IsEmpty() && isTypeCompatible?.Invoke(type) == false))
+					throw new TypeLoadException(typeName.IsEmpty()
+						? LocalizedStrings.TypeNotFoundInAssembly
+						: LocalizedStrings.ElementWithTypeNotFound.Put(typeName));
+
+				ObjectType = type;
+				IsCompilable = true;
+				Assembly = asmBody;
 				Compiled?.Invoke();
 			}
 			catch (Exception ex)
