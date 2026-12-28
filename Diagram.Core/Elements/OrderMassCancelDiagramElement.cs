@@ -128,8 +128,6 @@ public class OrderMassCancelDiagramElement : OrderBaseDiagramElement
 		if (!_requests.Remove(transactionId))
 			return;
 
-		RaiseProcessOutput(_resultSocket, time, result);
-
-		Strategy.Flush(time);
+		RaiseOptionalOutput(_resultSocket, time, result);
 	}
 }

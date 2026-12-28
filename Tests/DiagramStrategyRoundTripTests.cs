@@ -1067,6 +1067,24 @@ public partial class DiagramStrategyRoundTripTests : BaseTestClass
 	}
 
 	[TestMethod]
+	public async Task UnwiredGroupCancellationDoesNotFlushTheGraph()
+	{
+		var trigger = new SourceDiagramElement();
+		var clock = new RecordingDiagramElement();
+		var run = await StartOrderGraphAsync(Sides.Buy, false, _ => { }, (graph, _) =>
+		{
+			var cancel = graph.Add(new OrderMassCancelDiagramElement { OnlineOnly = false });
+			graph.Link(graph.Add(trigger), SocketId(StaticSocketIds.Output), cancel, SocketId(StaticSocketIds.Trigger));
+			graph.Link(graph.Add(new TimeDiagramElement()), SocketId(StaticSocketIds.Output), graph.Add(clock), SocketId(StaticSocketIds.Input));
+		});
+
+		// With no working orders the completion callback runs inside the trigger.
+		AreEqual(1, clock.Received.Count);
+		trigger.Emit(_time.AddSeconds(1), true);
+		AreEqual(1, clock.Received.Count, "An unused reply must not clear other inputs in the current calculation.");
+	}
+
+	[TestMethod]
 	public async Task RepeatedGroupSignalsShareOneCancellationAndKeepBothResults()
 	{
 		var trigger = new SourceDiagramElement();

@@ -40,6 +40,34 @@ public class InMemoryCompositionModelBehaviorTests : BaseTestClass
 
 	private static string SocketId(StaticSocketIds id) => id.ToString();
 
+	[TestMethod]
+	public void RefreshKeepsTheSourceOfANestedVariableConnected()
+	{
+		var inner = new UndoGraph();
+		var flag = new VariableDiagramElement { ShowSockets = true, Type = DiagramSocketType.Bool };
+		var variable = inner.Add(flag);
+		var input = flag.InputSockets.Single(s => s.Id == SocketId(StaticSocketIds.Input));
+		var outer = new UndoGraph();
+		var signal = new SourceElement(DiagramSocketType.Bool);
+		var source = outer.Add(signal);
+		var nested = outer.Add(inner.Composition);
+		var port = inner.Composition.InputSockets.Single(s => s.Id == $"{variable.Key}_{input.Id}");
+		var output = signal.OutputSockets.Single();
+		outer.Model.AddLink(source, output.Id, nested, port.Id);
+
+		var disconnects = 0;
+		input.Disconnected += (_, _) => disconnects++;
+		inner.Add(new SourceElement(DiagramSocketType.Bool));
+
+		AreEqual(0, disconnects);
+		AreSame(output, flag.GetConnectedSourceSockets(input).Single());
+		AreSame(DiagramSocketType.Bool, flag.Type);
+
+		outer.Model.RemoveLink(source, output.Id, nested, port.Id);
+		AreEqual(1, disconnects);
+		IsFalse(input.IsConnected);
+	}
+
 	private sealed class UndoManagerStub : IUndoManager
 	{
 		public bool IsUndoingRedoing { get; set; }
