@@ -6,6 +6,64 @@ public class IndicatorEdgeTests : BaseTestClass
 	private static readonly DateTime _start = new(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
 	[TestMethod]
+	[DataRow(1)]
+	[DataRow(-1)]
+	public void FisherTracksMedianPriceAndLaggedSignal(int direction)
+	{
+		var fisher = new EhlersFisherTransform { Length = 3 };
+		// With monotone medians the first normalized extremes are 0.33, 0.5511, 0.699237 and 0.79848879.
+		decimal[] expected = [0.342828254415394m, 0.791373872129106m, 1.261492949350907m, 1.725174983450802m];
+		var previous = 0m;
+		for (var i = 0; i < expected.Length + 2; i++)
+		{
+			var median = 100m + 2 * direction * i;
+			var value = (IEhlersFisherTransformValue)Process(fisher, i, median + 6, median - 6, median + 3, true);
+			if (i < 2)
+			{
+				fisher.IsFormed.AssertFalse();
+				continue;
+			}
+
+			fisher.IsFormed.AssertTrue();
+			(value.MainLine.Value - direction * expected[i - 2]).Abs().AssertLess(0.00000000001m);
+			value.TriggerLine.Value.AssertEqual(previous);
+			previous = value.MainLine.Value;
+		}
+	}
+
+	[TestMethod]
+	public void FisherPreviewDropsOldestWithoutAdvancingEitherLine()
+	{
+		var fisher = new EhlersFisherTransform { Length = 3 };
+		IEhlersFisherTransformValue Read(int minute, decimal price, bool final)
+			=> (IEhlersFisherTransformValue)Process(fisher, minute, price, price, price, final);
+
+		Read(0, 50m, true);
+		Read(1, 90m, true);
+		var preview = Read(2, 100m, false);
+		fisher.IsFormed.AssertFalse();
+		var initial = Read(2, 100m, true);
+		preview.MainLine.AssertEqual(initial.MainLine);
+
+		// The range is now 90..100. A provisional high must not affect the later midpoint.
+		Read(3, 140m, false);
+		var middle = Read(3, 95m, false);
+		var final = Read(3, 95m, true);
+		(final.MainLine.Value - 0.396226478664234m).Abs().AssertLess(0.00000000001m);
+		middle.MainLine.AssertEqual(final.MainLine);
+		middle.TriggerLine.AssertEqual(initial.MainLine);
+		final.TriggerLine.AssertEqual(initial.MainLine);
+
+		fisher.Reset();
+		Read(0, 77m, true);
+		Read(1, 77m, true);
+		fisher.IsFormed.AssertFalse();
+		var flat = Read(2, 77m, true);
+		flat.MainLine.Value.AssertEqual(0m);
+		flat.TriggerLine.Value.AssertEqual(0m);
+	}
+
+	[TestMethod]
 	public void CciPreviewMatchesSubsequentFinal()
 	{
 		var cci = new CommodityChannelIndex { Length = 2 };

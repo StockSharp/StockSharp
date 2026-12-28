@@ -12,8 +12,7 @@
 [IndicatorOut(typeof(IEhlersFisherTransformValue))]
 public class EhlersFisherTransform : BaseComplexIndicator<IEhlersFisherTransformValue>
 {
-	private readonly DecimalBuffer _highBuffer;
-	private readonly DecimalBuffer _lowBuffer;
+	private readonly DecimalBuffer _prices = new(1) { Stats = CircularBufferStats.Min | CircularBufferStats.Max };
 	private decimal _prevValue;
 	private decimal _currValue;
 
@@ -34,9 +33,6 @@ public class EhlersFisherTransform : BaseComplexIndicator<IEhlersFisherTransform
 	/// </summary>
 	public EhlersFisherTransform()
 	{
-		_highBuffer = new(1) { Stats = CircularBufferStats.Max };
-		_lowBuffer = new(1) { Stats = CircularBufferStats.Min };
-
 		MainLine = new();
 		TriggerLine = new();
 
@@ -80,37 +76,45 @@ public class EhlersFisherTransform : BaseComplexIndicator<IEhlersFisherTransform
 	/// <inheritdoc />
 	protected override IIndicatorValue OnProcess(IIndicatorValue input)
 	{
-		var candle = input.ToCandle();
+		var price = input.ToCandle().GetMedianPrice();
+		var result = new EhlersFisherTransformValue(this, input.Time);
+		decimal high, low;
 
 		if (input.IsFinal)
 		{
-			_highBuffer.PushBack(candle.HighPrice);
-			_lowBuffer.PushBack(candle.LowPrice);
+			_prices.PushBack(price);
+
+			if (_prices.Count < Length)
+				return result;
+
+			high = _prices.Max.Value;
+			low = _prices.Min.Value;
+		}
+		else
+		{
+			if (_prices.Count < Length - 1)
+				return result;
+
+			// Preview the same window a final push would produce without advancing the buffer.
+			high = low = price;
+			for (var i = _prices.Count - (Length - 1); i < _prices.Count; i++)
+			{
+				high = high.Max(_prices[i]);
+				low = low.Min(_prices[i]);
+			}
 		}
 
-		var result = new EhlersFisherTransformValue(this, input.Time);
+		var centered = high == low ? 0m : (price - low) / (high - low) - 0.5m;
+		var value = (0.66m * centered + 0.67m * _prevValue).Min(0.999m).Max(-0.999m);
+		var fisher = 0.5m * (decimal)Math.Log((double)((1m + value) / (1m - value))) + 0.5m * _currValue;
 
-		if (_highBuffer.Count >= Length)
+		result.Add(MainLine, MainLine.Process(input, fisher));
+		result.Add(TriggerLine, TriggerLine.Process(input, _currValue));
+
+		if (input.IsFinal)
 		{
-			var maxHigh = _highBuffer.Max.Value;
-			var minLow = _lowBuffer.Min.Value;
-			var range = maxHigh - minLow;
-
-			var value = range == 0 ? 0m : 0.5m * ((candle.GetMedianPrice() - minLow) / range - 0.5m);
-
-			value = 0.66m * value + 0.67m * _prevValue;
-			value = value.Min(0.999m).Max(-0.999m);
-
-			var fisherTransform = 0.5m * (decimal)Math.Log((double)((1 + value) / (1 - value)));
-
-			result.Add(MainLine, MainLine.Process(input, fisherTransform));
-			result.Add(TriggerLine, TriggerLine.Process(input, _currValue));
-
-			if (input.IsFinal)
-			{
-				_currValue = fisherTransform;
-				_prevValue = value;
-			}
+			_currValue = fisher;
+			_prevValue = value;
 		}
 
 		return result;
@@ -119,8 +123,7 @@ public class EhlersFisherTransform : BaseComplexIndicator<IEhlersFisherTransform
 	/// <inheritdoc />
 	public override void Reset()
 	{
-		_highBuffer.Capacity = Length;
-		_lowBuffer.Capacity = Length;
+		_prices.Capacity = Length;
 		_prevValue = 0;
 		_currValue = 0;
 
