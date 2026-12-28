@@ -217,7 +217,7 @@ public partial class Strategy
 			// Protection is per (security, portfolio), so the incoming value's own security decides
 			// which controller may see the price.
 			void tryActivateProtection(SecurityId securityId, decimal price, DateTime time)
-				=> _strategy.TryActivateProtection(securityId, price, time, requireStarted: true);
+				=> _strategy.TryActivateProtection(securityId, price, time, requireStarted: true, source: Subscription);
 
 			void handle(object v, DateTime time, Func<ICandleMessage> getCandle)
 			{

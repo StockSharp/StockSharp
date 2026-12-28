@@ -109,8 +109,13 @@ public class ServerProtectiveBehaviourFactory(IMessageAdapter adapter) : IProtec
 /// <param name="decimals"><see cref="SecurityMessage.Decimals"/></param>
 public class LocalProtectiveBehaviourFactory(decimal? priceStep, int? decimals) : IProtectiveBehaviourFactory
 {
+	// A strategy tracks the exit order and can resume the same stop after a cancellation.
+	internal bool IsExitTracked { get; init; }
+
 	private class LocalProtectiveBehaviour : BaseProtectiveBehaviour
 	{
+		public bool IsExitTracked { get; init; }
+
 		private ProtectiveProcessor _take;
 		private ProtectiveProcessor _stop;
 
@@ -160,7 +165,7 @@ public class LocalProtectiveBehaviourFactory(decimal? priceStep, int? decimals) 
 
 			var info = tryActivate(_take, true) ?? tryActivate(_stop, false);
 
-			if (info is not null)
+			if (info is not null && !IsExitTracked)
 				ResetProcessors();
 
 			return info;
@@ -260,5 +265,5 @@ public class LocalProtectiveBehaviourFactory(decimal? priceStep, int? decimals) 
 	}
 
 	IProtectiveBehaviour IProtectiveBehaviourFactory.Create(Unit takeValue, Unit stopValue, bool isStopTrailing, TimeSpan takeTimeout, TimeSpan stopTimeout, bool useMarketOrders)
-		=> new LocalProtectiveBehaviour(priceStep, decimals, takeValue, stopValue, isStopTrailing, takeTimeout, stopTimeout, useMarketOrders);
+		=> new LocalProtectiveBehaviour(priceStep, decimals, takeValue, stopValue, isStopTrailing, takeTimeout, stopTimeout, useMarketOrders) { IsExitTracked = IsExitTracked };
 }

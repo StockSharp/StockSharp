@@ -50,8 +50,7 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 	private bool _protectiveUseMarketOrders;
 	private bool _isLocalStop;
 	private ProtectiveController _protectiveController;
-	// Resolve the protected security when a price update produces a closing order.
-	private readonly SynchronizedDictionary<SecurityId, Security> _protectedSecurities = [];
+	private readonly SynchronizedDictionary<IProtectivePositionController, (Security security, Portfolio portfolio, Order exit)> _protectedPositions = [];
 
 	/// <summary>
 	/// Initializes a new instance <see cref="Strategy"/>.
@@ -161,12 +160,14 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 					GetProtectiveBehaviourFactory(security, portfolio),
 					_takeProfit ?? new(), _stopLoss ?? new(), _isStopTrailing, _takeTimeout, _stopTimeout, _protectiveUseMarketOrders);
 
-				_protectedSecurities[securityId] = security;
-
 				var info = posController.Update(trade.Trade.Price, trade.GetPosition(), trade.Trade.ServerTime);
 
-				if (info is not null)
-					ActiveProtection(security, info.Value);
+				if (posController.Position == 0)
+					_protectedPositions.Remove(posController);
+				else if (info is not null)
+					ActiveProtection(posController, security, portfolio, info.Value);
+				else
+					_protectedPositions.TryAdd(posController, (security, portfolio, null));
 			}
 		};
 		Positions.NewPosition += OnNewPosition;
@@ -1290,7 +1291,7 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 		StartedTime = default;
 
 		_protectiveController = default;
-		_protectedSecurities.Clear();
+		_protectedPositions.Clear();
 		_takeProfit = default;
 		_stopLoss = default;
 		_isStopTrailing = default;
@@ -1362,29 +1363,52 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 		_isLocalStop = isLocalStop;
 	}
 
-	private void ActiveProtection(Security security, (bool isTake, Sides side, decimal price, decimal volume, OrderCondition condition) info)
+	private void ActiveProtection(IProtectivePositionController controller, Security security, Portfolio portfolio, (bool isTake, Sides side, decimal price, decimal volume, OrderCondition condition) info)
 	{
 		var order = CreateOrder(info.side, info.price, info.volume, security);
+		order.Portfolio = portfolio;
 
 		if (info.condition != null)
 		{
 			order.Type = OrderTypes.Conditional;
 			order.Condition = info.condition;
 		}
+		else
+			_protectedPositions[controller] = (security, portfolio, order);
 
 		RegisterOrder(order);
 	}
 
-	private void TryActivateProtection(SecurityId securityId, decimal price, DateTime time, bool requireStarted)
+	private void TryActivateProtection(SecurityId securityId, decimal price, DateTime time, bool requireStarted, Subscription source = null)
 	{
-		if (_protectiveController is null)
+		if (_protectiveController is null || price <= 0)
 			return;
 
 		if (requireStarted && ProcessState != ProcessStates.Started)
 			return;
 
-		foreach (var info in _protectiveController.TryActivate(securityId, price, time))
-			ActiveProtection(_protectedSecurities.TryGetValue(securityId), info);
+		foreach (var controller in _protectiveController.GetControllers(securityId))
+		{
+			if (!_protectedPositions.TryGetValue(controller, out var position))
+				continue;
+
+			// Only a confirmed cancellation leaves a balance to protect again. The final fill
+			// may arrive after Done, and a rejected order must not be retried on every price.
+			if (position.exit is not null && position.exit is not { State: OrderStates.Done, Balance: > 0 })
+				continue;
+
+			// A single configured price remains a trigger for either direction. When both sides
+			// are subscribed, only the bid can close a long and only the ask can close a short.
+			if (source?.SubscriptionMessage is MarketDataMessage { BuildField: Level1Fields.BestBidPrice or Level1Fields.BestAskPrice } quote)
+			{
+				var exitField = controller.Position > 0 ? Level1Fields.BestBidPrice : Level1Fields.BestAskPrice;
+				if (quote.BuildField != exitField && Subscriptions.HasQuoteField(securityId, source.DataType, exitField))
+					continue;
+			}
+
+			if (controller.TryActivate(price, time) is { } info)
+				ActiveProtection(controller, position.security, position.portfolio, info);
+		}
 	}
 
 	private IProtectiveBehaviourFactory GetProtectiveBehaviourFactory(Security security, Portfolio portfolio)
@@ -1395,7 +1419,7 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 			return new ServerProtectiveBehaviourFactory(adapter);
 		}
 
-		return new LocalProtectiveBehaviourFactory(security.PriceStep, security.Decimals);
+		return new LocalProtectiveBehaviourFactory(security.PriceStep, security.Decimals) { IsExitTracked = true };
 	}
 
 	#endregion

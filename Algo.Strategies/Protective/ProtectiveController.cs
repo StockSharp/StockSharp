@@ -100,10 +100,7 @@ public class ProtectiveController : BaseLogReceiver
 		if (price <= 0)
 			yield break;
 
-		if (!_controllers.TryGetValue(securityId, out var dict))
-			yield break;
-
-		foreach (var controller in dict.CachedValues)
+		foreach (var controller in GetControllers(securityId))
 		{
 			var info = controller.TryActivate(price, time);
 
@@ -111,6 +108,9 @@ public class ProtectiveController : BaseLogReceiver
 				yield return info.Value;
 		}
 	}
+
+	internal IEnumerable<IProtectivePositionController> GetControllers(SecurityId securityId)
+		=> _controllers.TryGetValue(securityId, out var portfolios) ? portfolios.CachedValues : [];
 
 	/// <summary>
 	/// Clear state.

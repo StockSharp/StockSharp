@@ -105,6 +105,18 @@ public class SubscriptionRegistry(IStrategyHost host)
 		}
 	}
 
+	internal bool HasQuoteField(SecurityId securityId, DataType dataType, Level1Fields field)
+	{
+		foreach (var (sub, state) in _subscriptions.CachedPairs)
+		{
+			if (!state.Cancelling && sub.SecurityId == securityId && sub.DataType == dataType &&
+				sub.SubscriptionMessage is MarketDataMessage message && message.BuildField == field)
+				return true;
+		}
+
+		return false;
+	}
+
 	internal void UnsubscriptionFailed(Subscription subscription)
 	{
 		using (_subscriptions.EnterScope())

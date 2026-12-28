@@ -405,6 +405,7 @@ public class ProtectionTests : BaseTestClass
 		price.AssertEqual(101.1m); // Activation price should match
 		volume.AssertEqual(10m); // Full position volume
 		condition.AssertNull(); // LocalProtectiveBehaviour should return null condition
+		IsNull(behaviour.TryActivate(101.2m, DateTime.UtcNow), "A standalone trigger fires once until its position changes.");
 
 		// Emulate execution of protective order (position reset)
 		behaviour.Update(price, -volume, DateTime.UtcNow);
@@ -1454,12 +1455,100 @@ public class ProtectionTests : BaseTestClass
 		public ISubscriptionHandler<ITickTradeMessage> BindTicks(Security security)
 			=> SubscribeTicks(security).Bind(_ => { }).Start();
 
+		public ISubscriptionHandler<Level1ChangeMessage> Level1(Subscription subscription)
+			=> SubscribeLevel1(subscription);
+
+		public ISubscriptionHandler<IOrderBookMessage> Depth(Subscription subscription)
+			=> SubscribeOrderBook(subscription);
+
 		public ISubscriptionHandler<Level1ChangeMessage> Quotes(Security security)
 		{
 			var subscription = new Subscription(DataType.Level1, security);
 			subscription.MarketData.BuildField = Level1Fields.BestBidPrice;
 			return SubscribeLevel1(subscription);
 		}
+	}
+
+	[TestMethod]
+	[DataRow(Sides.Buy, true, false)]
+	[DataRow(Sides.Buy, true, true)]
+	[DataRow(Sides.Buy, false, false)]
+	[DataRow(Sides.Buy, false, true)]
+	[DataRow(Sides.Sell, true, false)]
+	[DataRow(Sides.Sell, true, true)]
+	[DataRow(Sides.Sell, false, false)]
+	[DataRow(Sides.Sell, false, true)]
+	[Timeout(10_000, CooperativeCancellation = true)]
+	public async Task PairedQuotesProtectAtTheExitSide(Sides side, bool take, bool useDepth)
+	{
+		var security = CreateProtectionSecurity("PAIRED");
+		var portfolio = new Portfolio { Name = "paired_protection" };
+		var time = new DateTime(2024, 3, 1, 10, 0, 0, DateTimeKind.Utc);
+		var orders = new List<Order>();
+		var connector = new Mock<IConnector>();
+		connector.Setup(c => c.TransactionIdGenerator).Returns(new IncrementalIdGenerator());
+		connector.Setup(c => c.RegisterOrder(It.IsAny<Order>())).Callback<Order>(orders.Add);
+		using var strategy = new HighLevelBindStrategy { Connector = connector.Object, Security = security, Portfolio = portfolio };
+		strategy.StartProtection(new Unit(5m), new Unit(5m), useMarketOrders: true, isLocalStop: true);
+		await strategy.StartAsync(CancellationToken);
+		await strategy.Engine.OnMessageAsync(new StrategyEngine.StrategyStateMessage(ProcessStates.Started), CancellationToken);
+		var updates = 0;
+		Subscription Start(Level1Fields field)
+		{
+			var sub = new Subscription(useDepth ? DataType.MarketDepth : DataType.Level1, security);
+			sub.MarketData.BuildField = field;
+			if (useDepth)
+				strategy.Depth(sub).Bind(_ => updates++).Start();
+			else
+				strategy.Level1(sub).Bind(_ => updates++).Start();
+			return sub;
+		}
+
+		var bid = Start(Level1Fields.BestBidPrice);
+		var ask = Start(Level1Fields.BestAskPrice);
+		var transactions = new Subscription(DataType.Transactions);
+		strategy.Subscriptions.Subscribe(transactions);
+
+		var entry = strategy.CreateOrder(side, 0m, 10m);
+		entry.TransactionId = 1;
+		strategy.RegisterOrder(entry);
+		FillProtectionOrder(strategy, transactions, entry, 100m, 1, time);
+
+		void Update(Subscription subscription, Level1Fields field, decimal value)
+		{
+			time = time.AddSeconds(1);
+			if (useDepth)
+			{
+				connector.Raise(c => c.OrderBookReceived += null, subscription, new QuoteChangeMessage
+				{
+					SecurityId = security.ToSecurityId(), ServerTime = time, LocalTime = time,
+					Bids = [new(field == Level1Fields.BestBidPrice ? value : value - 1m, 10m)],
+					Asks = [new(field == Level1Fields.BestAskPrice ? value : value + 1m, 10m)],
+				});
+				return;
+			}
+
+			connector.Raise(c => c.Level1Received += null, subscription, new Level1ChangeMessage
+			{
+				SecurityId = security.ToSecurityId(), ServerTime = time, LocalTime = time,
+				Changes = { [field] = value },
+			});
+		}
+
+		var isLong = side == Sides.Buy;
+		var target = isLong == take ? 105m : 95m;
+		var exit = isLong ? bid : ask;
+		var field = isLong ? Level1Fields.BestBidPrice : Level1Fields.BestAskPrice;
+		Update(exit, field, target + (target > 100m ? -1m : 1m));
+		if (take)
+			Update(isLong ? ask : bid, isLong ? Level1Fields.BestAskPrice : Level1Fields.BestBidPrice, target);
+
+		AreEqual(1, orders.Count, "The quote on the entry side cannot close the position.");
+		Update(exit, field, target);
+		AreEqual(2, orders.Count);
+		AreEqual(isLong ? Sides.Sell : Sides.Buy, orders[^1].Side);
+		AreEqual(10m, orders[^1].Volume);
+		AreEqual(take ? 3 : 2, updates, "Both subscribed fields must still reach strategy callbacks.");
 	}
 
 	[TestMethod]
@@ -1533,7 +1622,98 @@ public class ProtectionTests : BaseTestClass
 		AreEqual(1, second);
 	}
 
+	[TestMethod]
+	[DataRow(false, true, OrderStates.Done)]
+	[DataRow(true, true, OrderStates.Done)]
+	[DataRow(false, false, OrderStates.Done)]
+	[DataRow(true, false, OrderStates.Done)]
+	[DataRow(false, false, OrderStates.Failed)]
+	[Timeout(10_000, CooperativeCancellation = true)]
+	public async Task ProtectiveExitWaitsForCancellationAndStaysInItsPortfolio(bool useSecondPortfolio, bool partialFill, OrderStates finalState)
+	{
+		var security = CreateProtectionSecurity("PARTIAL_EXIT");
+		var first = new Portfolio { Name = "first" };
+		var portfolio = useSecondPortfolio ? new Portfolio { Name = "second" } : first;
+		var time = new DateTime(2024, 1, 1, 10, 0, 0, DateTimeKind.Utc);
+		var orders = new List<Order>();
+		var connector = new Mock<IConnector>();
+		connector.Setup(c => c.TransactionIdGenerator).Returns(new IncrementalIdGenerator());
+		connector.Setup(c => c.RegisterOrder(It.IsAny<Order>())).Callback<Order>(order =>
+		{
+			order.TransactionId = connector.Object.TransactionIdGenerator.GetNextId();
+			orders.Add(order);
+		});
+		using var strategy = new HighLevelBindStrategy { Connector = connector.Object, Security = security, Portfolio = first };
+		strategy.StartProtection(new Unit(), new Unit(5m, UnitTypes.Percent), useMarketOrders: true, isLocalStop: true);
+		await strategy.StartAsync(CancellationToken);
+		await strategy.Engine.OnMessageAsync(new StrategyEngine.StrategyStateMessage(ProcessStates.Started), CancellationToken);
+		var candles = strategy.BindCandles(security).Subscription;
+		var transactions = new Subscription(DataType.Transactions);
+		strategy.Subscriptions.Subscribe(transactions);
+
+		void Quote(int minutes)
+			=> connector.Raise(c => c.CandleReceived += null, candles, CreateProtectionCandle(security, 94m, time.AddMinutes(minutes)));
+
+		if (useSecondPortfolio)
+		{
+			var other = strategy.CreateOrder(Sides.Buy, 0m, 2m);
+			strategy.RegisterOrder(other);
+			FillProtectionOrder(strategy, transactions, other, 90m, 1, time);
+		}
+
+		var entry = strategy.CreateOrder(Sides.Buy, 0m, 1m);
+		entry.Portfolio = portfolio;
+		strategy.RegisterOrder(entry);
+		FillProtectionOrder(strategy, transactions, entry, 100m, 2, time.AddSeconds(1));
+		var entries = orders.Count;
+		Quote(1);
+		AreEqual(entries + 1, orders.Count);
+		var exit = orders[^1];
+		AreSame(portfolio, exit.Portfolio);
+		AreEqual(1m, exit.Volume);
+		AreEqual(Sides.Sell, exit.Side);
+
+		if (partialFill)
+			FillProtectionOrder(strategy, transactions, exit, 94m, 3, time.AddSeconds(70), 0.4m);
+		else
+		{
+			exit.Balance = exit.Volume;
+			exit.State = OrderStates.Active;
+			strategy.OnConnectorOrderReceived(transactions, exit);
+		}
+
+		var remaining = partialFill ? 0.6m : 1m;
+		AreEqual(remaining, strategy.GetPositionValue(security, portfolio));
+		Quote(2);
+		AreEqual(entries + 1, orders.Count, "The remaining quantity is still working.");
+
+		exit.State = finalState;
+		strategy.OnConnectorOrderReceived(transactions, exit);
+		connector.Raise(c => c.CandleReceived += null, candles, CreateProtectionCandle(security, 99m, time.AddSeconds(160)));
+		AreEqual(entries + 1, orders.Count, "A cancellation alone must not trigger another exit.");
+		Quote(3);
+		if (finalState == OrderStates.Failed)
+		{
+			AreEqual(entries + 1, orders.Count, "A rejected exit must not loop on every price update.");
+			return;
+		}
+
+		AreEqual(entries + 2, orders.Count);
+		var retry = orders[^1];
+		AreSame(portfolio, retry.Portfolio);
+		AreEqual(remaining, retry.Volume);
+		FillProtectionOrder(strategy, transactions, retry, 94m, 4, time.AddSeconds(190));
+		Quote(4);
+		AreEqual(entries + 2, orders.Count);
+		AreEqual(0m, strategy.GetPositionValue(security, portfolio));
+		if (useSecondPortfolio)
+			AreEqual(2m, strategy.GetPositionValue(security, first));
+	}
+
 	private static void FillProtectionOrder(Strategy strategy, Subscription transactions, Order order, decimal price, long tradeId, DateTime time)
+		=> FillProtectionOrder(strategy, transactions, order, price, tradeId, time, order.Volume);
+
+	private static void FillProtectionOrder(Strategy strategy, Subscription transactions, Order order, decimal price, long tradeId, DateTime time, decimal volume)
 	{
 		strategy.OnConnectorOrderReceived(transactions, order);
 		order.State = OrderStates.Active;
@@ -1548,12 +1728,13 @@ public class ProtectionTests : BaseTestClass
 				SecurityId = order.Security.ToSecurityId(),
 				TradeId = tradeId,
 				TradePrice = price,
-				TradeVolume = order.Volume,
+				TradeVolume = volume,
 				ServerTime = time,
 			},
 		});
-		order.Balance = 0m;
-		order.State = OrderStates.Done;
+		order.Balance = order.Volume - volume;
+		if (order.Balance == 0m)
+			order.State = OrderStates.Done;
 		strategy.OnConnectorOrderReceived(transactions, order);
 	}
 
