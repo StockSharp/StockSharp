@@ -103,6 +103,34 @@ public class ExtensionsMethodsTests : BaseTestClass
 	#region ShrinkPrice
 
 	[TestMethod]
+	public void ShrinkPrice_SecurityWithoutDecimals_PreservesFractionalTicks()
+	{
+		var security = new Security { PriceStep = 0.01m };
+
+		security.ShrinkPrice(106.5m).AssertEqual(106.5m);
+		security.ShrinkPrice(95.507m).AssertEqual(95.51m);
+		security.PriceStep = 0.25m;
+		security.ShrinkPrice(10.27m).AssertEqual(10.25m);
+	}
+
+	[TestMethod]
+	public void ShrinkPrice_SecurityRespectsExplicitPrecision()
+	{
+		var security = new Security { PriceStep = 0.01m, Decimals = 0 };
+		security.ShrinkPrice(106.5m).AssertEqual(106m);
+
+		security.Decimals = 1;
+		security.ShrinkPrice(106.37m).AssertEqual(106.4m);
+	}
+
+	[TestMethod]
+	public void ShrinkPrice_SecurityRequiresPriceStep()
+	{
+		var security = new Security();
+		Throws<ArgumentException>(() => security.ShrinkPrice(106.5m));
+	}
+
+	[TestMethod]
 	public void ShrinkPrice_WithStep_Rounds()
 	{
 		var result = 100.123m.ShrinkPrice(0.01m, null);

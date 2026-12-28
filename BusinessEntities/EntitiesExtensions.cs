@@ -100,10 +100,10 @@ public static partial class EntitiesExtensions
 		if (security == null)
 			throw new ArgumentNullException(nameof(security));
 
-		if (security.PriceStep == null)
+		if (security.PriceStep is not decimal step)
 			throw new ArgumentException(LocalizedStrings.PriceStepNotSpecified, nameof(security));
 
-		return price.Round(security.PriceStep ?? 1m, security.Decimals ?? 0);
+		return price.Round(step, security.Decimals);
 	}
 
 	/// <summary>
