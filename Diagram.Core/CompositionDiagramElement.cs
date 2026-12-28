@@ -617,13 +617,14 @@ public class CompositionDiagramElement : DiagramElement
 
 				if (existing != null)
 				{
-					var sourceSockets = GetConnectedSourceSockets(existing);
-					sourceSockets.ForEach(ss =>
+					// Disconnecting a typed input can change its type and refresh this model again.
+					// Only restore links missing from the current internal socket.
+					var internalSocket = existing.InternalSocket;
+					foreach (var source in GetConnectedSourceSockets(existing))
 					{
-						var internalSocket = existing.InternalSocket;
-						internalSocket.Disconnect(ss);
-						internalSocket.Connect(ss);
-					});
+						if (!internalSocket.IsConnectedTo(source))
+							internalSocket.Connect(source);
+					}
 				}
 				else
 				{

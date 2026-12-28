@@ -195,6 +195,44 @@ public class InMemoryCompositionModelBehaviorTests : BaseTestClass
 		}
 	}
 
+	[TestMethod]
+	public void RemovingOneCompositeInputKeepsTheOtherSourceConnected()
+	{
+		var inner = new Graph();
+		var first = new CombinationDiagramElement { Type = DiagramSocketType.Unit, ShowSockets = true };
+		var second = new CombinationDiagramElement { Type = DiagramSocketType.Unit, ShowSockets = true };
+		inner.Add(first);
+		inner.Add(second);
+
+		var graph = new Graph();
+		var composite = new CompositionDiagramElement(inner.Model);
+		var target = graph.Add(composite);
+		var fast = graph.Add(new SourceElement(DiagramSocketType.Unit));
+		var slow = graph.Add(new SourceElement(DiagramSocketType.Unit));
+		var inputs = composite.InputSockets.ToArray();
+		var output = SocketId(StaticSocketIds.Output);
+
+		graph.Model.AddLink(fast, output, target, inputs[0].Id);
+		graph.Model.AddLink(slow, output, target, inputs[1].Id);
+		var secondInput = second.InputSockets.Single();
+		var source = slow.Element.OutputSockets.Single();
+		second.GetConnectedSourceSockets(secondInput).Single().AssertSame(source);
+
+		var disconnects = 0;
+		secondInput.Disconnected += (_, _) => disconnects++;
+
+		// Removing a typed input resets its type and refreshes the composite's exposed sockets.
+		graph.Model.RemoveLink(fast, output, target, inputs[0].Id);
+
+		first.GetNumConnections(first.InputSockets.Single()).AssertEqual(0);
+		disconnects.AssertEqual(0);
+		second.GetConnectedSourceSockets(secondInput).Single().AssertSame(source);
+
+		graph.Model.RemoveLink(slow, output, target, inputs[1].Id);
+		disconnects.AssertEqual(1);
+		second.GetNumConnections(secondInput).AssertEqual(0);
+	}
+
 	/// <summary>
 	/// A link names the socket it lands on, and an element may give that socket up and take it back - a
 	/// limit order has a price input, a market order has none. When the socket returns the link must be
