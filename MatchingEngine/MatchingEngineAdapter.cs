@@ -114,11 +114,40 @@ public class MatchingEngineAdapter : IMessageTransport
 		return state;
 	}
 
+	/// <summary>
+	/// Reject zero trade prices before the engine or emulator processes any part of the message.
+	/// A zero bid or ask clears a quote and is valid.
+	/// </summary>
+	public static void ValidateTradePrices(Message message)
+	{
+		ArgumentNullException.ThrowIfNull(message);
+
+		switch (message)
+		{
+			case ExecutionMessage { TradePrice: 0 } tick when tick.DataType == DataType.Ticks:
+				throw ZeroPrice(tick.SecurityId, nameof(tick.TradePrice));
+			case Level1ChangeMessage level1 when level1.TryGetDecimal(Level1Fields.LastTradePrice) == 0:
+				throw ZeroPrice(level1.SecurityId, nameof(Level1Fields.LastTradePrice));
+			case CandleMessage candle:
+				if (candle.OpenPrice == 0)
+					throw ZeroPrice(candle.SecurityId, nameof(candle.OpenPrice));
+				if (candle.HighPrice == 0)
+					throw ZeroPrice(candle.SecurityId, nameof(candle.HighPrice));
+				if (candle.LowPrice == 0)
+					throw ZeroPrice(candle.SecurityId, nameof(candle.LowPrice));
+				if (candle.ClosePrice == 0)
+					throw ZeroPrice(candle.SecurityId, nameof(candle.ClosePrice));
+				break;
+		}
+	}
+
+	private static ArgumentOutOfRangeException ZeroPrice(SecurityId securityId, string field)
+		=> new(field, 0m, $"{securityId}: {LocalizedStrings.ZeroPrice}");
+
 	/// <inheritdoc />
 	async ValueTask IMessageTransport.SendInMessageAsync(Message message, CancellationToken cancellationToken)
 	{
-		if (message is null)
-			throw new ArgumentNullException(nameof(message));
+		ValidateTradePrices(message);
 
 		var isSystem = message.Type == MessageTypes.Reset || message is BaseConnectionMessage;
 		var hasTime = message.LocalTime != default;
@@ -1356,6 +1385,9 @@ public class MatchingEngineAdapter : IMessageTransport
 	/// </summary>
 	public void CheckStopOrders(SecurityId securityId, decimal price, DateTime time, List<Message> results)
 	{
+		if (price == 0)
+			throw ZeroPrice(securityId, nameof(price));
+
 		// Every price a stop is measured against arrives here, so this is also where the instrument's
 		// own price is kept: a distance stated as a percent of the market is then resolved from the
 		// same stream that later reaches it.

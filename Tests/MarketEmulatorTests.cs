@@ -2300,6 +2300,170 @@ public class MarketEmulatorTests : BaseTestClass
 	}
 
 	[TestMethod]
+	[DataRow(Sides.Buy, false)]
+	[DataRow(Sides.Sell, false)]
+	[DataRow(Sides.Buy, true)]
+	[DataRow(Sides.Sell, true)]
+	public async Task RestingLimitRequiresAnOppositeQuoteOrTrade(Sides side, bool useTrade)
+	{
+		var id = Helper.CreateSecurityId();
+		using var emu = CreateEmuWithEvents(id, out var messages);
+		var time = _stepMarketTime;
+		var buy = side == Sides.Buy;
+
+		ValueTask Quote(decimal bid, decimal ask)
+			=> emu.SendInMessageAsync(new Level1ChangeMessage { SecurityId = id, LocalTime = time, ServerTime = time }
+				.Add(Level1Fields.BestBidPrice, bid)
+				.Add(Level1Fields.BestAskPrice, ask), CancellationToken);
+
+		await Quote(99, 101);
+		var order = MarketOrder(id, side, time);
+		order.OrderType = OrderTypes.Limit;
+		order.Price = 100;
+		await emu.SendInMessageAsync(order, CancellationToken);
+		var fills = messages.OfType<ExecutionMessage>().Where(m => m.OriginalTransactionId == order.TransactionId && m.HasTradeInfo());
+
+		time = time.AddSeconds(1);
+		await Quote(buy ? 98 : 99, buy ? 101 : 102);
+		IsFalse(fills.Any(), "Only the midpoint crossed the limit.");
+		time = time.AddSeconds(1);
+		await emu.SendInMessageAsync(new Level1ChangeMessage { SecurityId = id, LocalTime = time, ServerTime = time }
+			.Add(buy ? Level1Fields.BestBidPrice : Level1Fields.BestAskPrice, buy ? 97m : 103m), CancellationToken);
+		IsFalse(fills.Any(), "A quote on the same side cannot fill the order.");
+
+		time = time.AddSeconds(1);
+		if (useTrade)
+			await emu.SendInMessageAsync(new Level1ChangeMessage { SecurityId = id, LocalTime = time, ServerTime = time }
+				.Add(Level1Fields.BestBidPrice, 99m)
+				.Add(Level1Fields.BestAskPrice, 101m)
+				.Add(Level1Fields.LastTradePrice, buy ? 99m : 101m), CancellationToken);
+		else
+			await Quote(buy ? 98 : 101, buy ? 99 : 102);
+
+		AreEqual(100m, fills.Single().TradePrice);
+		AssertNoEmulatorErrors(messages);
+	}
+
+	private async Task<OrderRegisterMessage> PlaceLimitWithSyntheticDepthAsync(IMarketEmulator emu, SecurityId id, Sides side, DateTime time)
+	{
+		await emu.SendInMessageAsync(new MarketDataMessage
+		{
+			TransactionId = _idGenerator.GetNextId(),
+			SecurityId = id,
+			DataType2 = DataType.MarketDepth,
+			IsSubscribe = true,
+		}, CancellationToken);
+		await emu.SendInMessageAsync(new Level1ChangeMessage { SecurityId = id, LocalTime = time, ServerTime = time }
+			.Add(Level1Fields.BestBidPrice, 99m)
+			.Add(Level1Fields.BestAskPrice, 101m), CancellationToken);
+		var order = MarketOrder(id, side, time);
+		order.OrderType = OrderTypes.Limit;
+		order.Price = 100;
+		await emu.SendInMessageAsync(order, CancellationToken);
+		return order;
+	}
+
+	[TestMethod]
+	[DataRow(Sides.Buy)]
+	[DataRow(Sides.Sell)]
+	public async Task ClearedLevel1QuoteRemovesOnlyTheSyntheticPrice(Sides side)
+	{
+		var id = Helper.CreateSecurityId();
+		using var emu = CreateEmuWithEvents(id, out var messages);
+		var time = _stepMarketTime;
+		var order = await PlaceLimitWithSyntheticDepthAsync(emu, id, side, time);
+		messages.Clear();
+
+		time = time.AddSeconds(1);
+		var buy = side == Sides.Buy;
+		await emu.SendInMessageAsync(new Level1ChangeMessage { SecurityId = id, LocalTime = time, ServerTime = time }
+			.Add(buy ? Level1Fields.BestAskPrice : Level1Fields.BestBidPrice, 0m), CancellationToken);
+
+		var book = messages.OfType<QuoteChangeMessage>().Single();
+		IsFalse((buy ? book.Asks : book.Bids).Any());
+		AreEqual(order.Price, (buy ? book.Bids : book.Asks)[0].Price);
+		IsFalse(messages.OfType<ExecutionMessage>().Any(m => m.HasTradeInfo()));
+		AssertNoEmulatorErrors(messages);
+	}
+
+	[TestMethod]
+	[DataRow(MessageTypes.Execution)]
+	[DataRow(MessageTypes.Level1Change)]
+	[DataRow(MessageTypes.CandleTimeFrame)]
+	public async Task ZeroTradePriceIsRejectedBeforeMatchingARestingLimit(MessageTypes type)
+	{
+		var id = Helper.CreateSecurityId();
+		using var emu = CreateEmuWithEvents(id, out var messages);
+		var time = _stepMarketTime;
+		await AddBookAsync(emu, id, time, 99, 101);
+		var order = MarketOrder(id, Sides.Buy, time);
+		order.OrderType = OrderTypes.Limit;
+		order.Price = 100;
+		await emu.SendInMessageAsync(order, CancellationToken);
+		var error = await ThrowsAsync<ArgumentOutOfRangeException>(() => type switch
+		{
+			MessageTypes.Execution => PrintAsync(emu, id, time, 0),
+			MessageTypes.Level1Change => emu.SendInMessageAsync(new Level1ChangeMessage { SecurityId = id, LocalTime = time, ServerTime = time }
+				.Add(Level1Fields.BestAskPrice, 99m).Add(Level1Fields.LastTradePrice, 0m), CancellationToken).AsTask(),
+			MessageTypes.CandleTimeFrame => SendFlatBar(emu, id, 0, time, 0),
+			_ => throw new InvalidOperationException(),
+		});
+		AreEqual(0m, error.ActualValue);
+		IsTrue(error.Message.Contains(id.ToString()));
+
+		time = time.AddMinutes(2);
+		await emu.SendInMessageAsync(new TimeMessage { LocalTime = time, ServerTime = time }, CancellationToken);
+		IsFalse(messages.OfType<ExecutionMessage>().Any(m => m.HasTradeInfo()));
+		await PrintAsync(emu, id, time.AddSeconds(2), 99);
+		AreEqual(100m, messages.OfType<ExecutionMessage>().Single(m => m.HasTradeInfo()).TradePrice);
+		AssertNoEmulatorErrors(messages);
+	}
+
+	[TestMethod]
+	public async Task ZeroLowRejectsTheWholeCandleOnArrival()
+	{
+		var id = Helper.CreateSecurityId();
+		using var emu = CreateEmuWithEvents(id, out var messages);
+		var candle = new TimeFrameCandleMessage
+		{
+			SecurityId = id, TypedArg = TimeSpan.FromMinutes(1), State = CandleStates.Finished,
+			LocalTime = _stepMarketTime, OpenTime = _stepMarketTime, CloseTime = _stepMarketTime.AddMinutes(1),
+			OpenPrice = 100, HighPrice = 101, LowPrice = 0, ClosePrice = 100, TotalVolume = 10,
+		};
+
+		var error = await ThrowsAsync<ArgumentOutOfRangeException>(async () => await emu.SendInMessageAsync(candle, CancellationToken));
+		AreEqual(nameof(candle.LowPrice), error.ParamName);
+		IsEmpty(messages);
+	}
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task SyntheticDepthReportsTheFillBeforeTheNewBook(bool useTick)
+	{
+		var id = Helper.CreateSecurityId();
+		using var emu = CreateEmuWithEvents(id, out var messages);
+		var time = _stepMarketTime;
+		var order = await PlaceLimitWithSyntheticDepthAsync(emu, id, Sides.Buy, time);
+		messages.Clear();
+
+		time = time.AddSeconds(1);
+		if (useTick)
+			await PrintAsync(emu, id, time, 99m);
+		else
+			await emu.SendInMessageAsync(new Level1ChangeMessage { SecurityId = id, LocalTime = time, ServerTime = time }
+				.Add(Level1Fields.BestBidPrice, 98m)
+				.Add(Level1Fields.BestAskPrice, 99m), CancellationToken);
+
+		var done = messages.FindIndex(m => m is ExecutionMessage { OrderState: OrderStates.Done } e && e.OriginalTransactionId == order.TransactionId);
+		IsTrue(done >= 0);
+		IsTrue(messages.FindIndex(m => m is QuoteChangeMessage) > done, "A subscriber must see the fill before reacting to the new book.");
+		var book = messages.OfType<QuoteChangeMessage>().Single();
+		IsFalse(book.Bids.Any(b => b.Price == order.Price));
+		AssertNoEmulatorErrors(messages);
+	}
+
+	[TestMethod]
 	public async Task Level1Execution()
 	{
 		var id = Helper.CreateSecurityId();
@@ -3896,7 +4060,16 @@ public class MarketEmulatorTests : BaseTestClass
 		var id = Helper.CreateSecurityId();
 		var (emu, state, messages) = await CreateInstrumentEmulatorAsync(id, null, null, false);
 
-		await FeedStepMarketDataAsync(emu, id, DataType.Ticks, invalidPrice, 0.123m, _stepMarketTime, null);
+		Task SendTick() => FeedStepMarketDataAsync(emu, id, DataType.Ticks, invalidPrice, 0.123m, _stepMarketTime, null);
+
+		if (invalidPrice == 0)
+		{
+			await ThrowsAsync<ArgumentOutOfRangeException>(SendTick);
+			AreEqual(1m, state.VolumeStep);
+		}
+		else
+			await SendTick();
+
 		AssertNoEmulatorErrors(messages);
 		AreEqual(0.01m, state.PriceStep);
 
@@ -4703,7 +4876,9 @@ public class MarketEmulatorTests : BaseTestClass
 	/// prices and an open position keeps the value it had when the market closed.
 	/// </summary>
 	[TestMethod]
-	public async Task ASecurityWhoseHistoryRanOutHasNoMarket()
+	[DataRow(0)]
+	[DataRow(1)]
+	public async Task ASecurityWhoseHistoryRanOutHasNoMarket(int ticksAfterClose)
 	{
 		var id = Helper.CreateSecurityId();
 		var emu = CreateEmuWithEvents(id, out var res);
@@ -4739,7 +4914,7 @@ public class MarketEmulatorTests : BaseTestClass
 
 		// The replay has nothing more of the security while its last bar is still open.
 		await emu.SendInMessageAsync(new HistoryEndMessage { SecurityId = id, LocalTime = start.AddMinutes(1), ServerTime = start.AddMinutes(1) }, CancellationToken);
-		await emu.SendInMessageAsync(new TimeMessage { LocalTime = start.AddMinutes(2) }, CancellationToken);
+		await emu.SendInMessageAsync(new TimeMessage { LocalTime = start.AddMinutes(2).AddTicks(ticksAfterClose) }, CancellationToken);
 
 		IsTrue(onBars.TryGetValue(start.AddMinutes(1), out var onLastBar), "the last bar must be handed over");
 		IsTrue(Traded(onLastBar), "an order sent on the last bar trades at its prices");

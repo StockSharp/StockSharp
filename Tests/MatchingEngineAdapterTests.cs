@@ -2302,6 +2302,45 @@ public class MatchingEngineAdapterTests : BaseTestClass
 		AreEqual(byQuote, byPrint, $"and a print at the same price has to do the same: printed {byPrint}, quoted {byQuote}");
 	}
 
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task ZeroLastPriceIsRejectedBeforeTriggeringASellStop(bool level1)
+	{
+		const long stopTx = 9704;
+		var engine = new MatchingEngineAdapter();
+		var run = new EngineRun(engine);
+		await run.SendAsync(VenueBook(_securityId, _start, [new(100m, 10m)], [new(101m, 10m)]), CancellationToken);
+		await run.SendAsync(Print(_securityId, 100m, _start.AddSeconds(1)), CancellationToken);
+		var stop = NewOrder(stopTx, "Client", Sides.Sell, OrderTypes.Conditional, 0m, 3m, _start.AddSeconds(2));
+		stop.Condition = new StopOrderCondition { ActivationPrice = 95m };
+		await run.SendAsync(stop, CancellationToken);
+
+		var time = _start.AddSeconds(3);
+		Message invalid = level1
+			? new Level1ChangeMessage { SecurityId = _securityId, LocalTime = time, ServerTime = time }.Add(Level1Fields.LastTradePrice, 0m)
+			: Print(_securityId, 0m, time);
+		var error = await ThrowsAsync<ArgumentOutOfRangeException>(async () => await run.SendAsync(invalid, CancellationToken));
+		AreEqual(0m, error.ActualValue);
+		IsTrue(error.Message.Contains(_securityId.ToString()));
+
+		var fills = run.Executions.Where(m => m.HasTradeInfo() && m.OriginalTransactionId == stopTx);
+		IsFalse(fills.Any());
+		AreEqual(100m, engine.GetSecurityState(_securityId).LastTradePrice);
+		await run.SendAsync(Print(_securityId, 95m, time.AddSeconds(1)), CancellationToken);
+		AreEqual(3m, fills.Single().TradeVolume);
+	}
+
+	[TestMethod]
+	public void ZeroTradePriceIsRejectedByDirectStopCheck()
+	{
+		var engine = new MatchingEngineAdapter();
+		engine.CheckStopOrders(_securityId, 100m, _start, []);
+		var error = Throws<ArgumentOutOfRangeException>(() => engine.CheckStopOrders(_securityId, 0m, _start, []));
+		AreEqual(0m, error.ActualValue);
+		AreEqual(100m, engine.GetSecurityState(_securityId).LastTradePrice);
+	}
+
 	/// <summary>
 	/// An activation price marked as a percent states a distance from the market, not a price of its
 	/// own. The percent is taken against the price the instrument is at when the stop is registered -

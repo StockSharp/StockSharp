@@ -554,6 +554,10 @@ public class HistoryEmulationConnector : BaseEmulationConnector
 	// the emulation went into Stopping, which the caller follows with the disconnect.
 	private bool ProcessEmulationStateMessageNoLock(EmulationStateMessage message, ref List<Exception> errors)
 	{
+		// A suspend requested on the last market event can arrive after the replay has ended.
+		if (message.State == ChannelStates.Suspending && State is ChannelStates.Stopping or ChannelStates.Stopped)
+			return false;
+
 		SetStateInternal(message.State, ref errors);
 
 		var isStopping = false;

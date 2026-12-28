@@ -137,8 +137,7 @@ public class MarketEmulator : BaseLogReceiver, IMarketEmulator
 	/// <inheritdoc />
 	async ValueTask IMessageTransport.SendInMessageAsync(Message message, CancellationToken cancellationToken)
 	{
-		if (message is null)
-			throw new ArgumentNullException(nameof(message));
+		MatchingEngineAdapter.ValidateTradePrices(message);
 
 		// Only a reading of the market is held to the data clock. Everything else reaches the emulator
 		// carrying a time that is behind it by construction: the stop signal carries the moment the run
@@ -175,6 +174,11 @@ public class MarketEmulator : BaseLogReceiver, IMarketEmulator
 		if (message.Type != MessageTypes.Reset)
 			ProcessedMessageCount++;
 
+		await PublishResultsAsync(results, cancellationToken);
+	}
+
+	private async ValueTask PublishResultsAsync(List<Message> results, CancellationToken cancellationToken)
+	{
 		var allowStore = Settings.AllowStoreGenerateMessages;
 		// The accounts as the batch left them; most batches report on none and need no record of them.
 		var accounts = results.Exists(static m => m is PositionChangeMessage)
@@ -220,7 +224,7 @@ public class MarketEmulator : BaseLogReceiver, IMarketEmulator
 			while (_pendingOrders.TryPeek(out var order, out _) && order.LocalTime <= message.LocalTime)
 			{
 				_pendingOrders.Dequeue();
-				ReleaseStoredCandles(order.LocalTime, results);
+				await ReleaseStoredCandlesAsync(order.LocalTime, results, cancellationToken);
 				_engine.ProcessTime(order.LocalTime, results);
 				ProcessOrderRequest(order, results);
 			}
@@ -231,7 +235,7 @@ public class MarketEmulator : BaseLogReceiver, IMarketEmulator
 			// A run told to stop hands over the bars it holds that close by the moment it stops at, each at its own close
 			// rather than at that moment, so the last bar of a run is stamped as every other bar is. Bars that would only
 			// close after that moment are not part of the run and stay where they are.
-			ReleaseStoredCandles(stopMsg.LocalTime, results);
+			await ReleaseStoredCandlesAsync(stopMsg.LocalTime, results, cancellationToken);
 			_pendingOrders.Clear();
 			return;
 		}
@@ -240,7 +244,7 @@ public class MarketEmulator : BaseLogReceiver, IMarketEmulator
 		{
 			// Where history is silent the replay's clock comes on its own. A bar it carries past its close is handed over at
 			// that close, and the moment itself goes out after whatever it released, so a reader keeps the replay's time.
-			ReleaseStoredCandles(message.LocalTime, results);
+			await ReleaseStoredCandlesAsync(message.LocalTime, results, cancellationToken);
 			ProcessTime(message.LocalTime, results);
 
 			if (message.LocalTime > _currentTime && !results.Exists(m => m.LocalTime >= message.LocalTime))
@@ -277,7 +281,8 @@ public class MarketEmulator : BaseLogReceiver, IMarketEmulator
 				{
 					// A depth-only replay has no tick to sweep a resting order. Publish the book
 					// once, after removing any balance crossed by the new market.
-					CheckLimitOrders(quoteMsg.SecurityId, null, quoteMsg.LocalTime, results, publishDepth: false);
+					if (state.OrderManager.Count > 0)
+						CheckLimitOrders(state, state.OrderBook.BestBid?.price, state.OrderBook.BestAsk?.price, quoteMsg.LocalTime, results);
 
 					if (state.HasDepthSubscription)
 						results.Add(state.OrderBook.ToMessage(quoteMsg.LocalTime, quoteMsg.ServerTime));
@@ -289,13 +294,16 @@ public class MarketEmulator : BaseLogReceiver, IMarketEmulator
 			{
 				var l1Msg = (Level1ChangeMessage)message;
 				var emulator = await GetEmulatorAsync(l1Msg.SecurityId, cancellationToken);
-				// Emulation: L1 → update order book; the returned quote mid is the current market.
-				var l1Mid = emulator.ProcessLevel1(l1Msg, results);
-				var l1Last = l1Msg.TryGetDecimal(Level1Fields.LastTradePrice);
+				var (bid, ask) = emulator.ProcessLevel1(l1Msg);
 
-				// Sweep resting limit orders the quote has moved through, filling at the current
-				// market rather than the book best, which may hold stale own orders.
-				CheckLimitOrders(l1Msg.SecurityId, l1Mid ?? l1Last, l1Msg.LocalTime, results);
+				// A print can reach a resting limit even when the new quote has moved back.
+				if (l1Msg.TryGetDecimal(Level1Fields.LastTradePrice) is decimal last && last > 0)
+				{
+					bid = Math.Max(bid ?? last, last);
+					ask = Math.Min(ask ?? last, last);
+				}
+
+				MatchAndPublishDepth(l1Msg.SecurityId, bid, ask, l1Msg.LocalTime, l1Msg.ServerTime, results);
 
 				// The engine owns the trading state and stop triggers for every feed.
 				_engine.ProcessMessage(l1Msg, results);
@@ -419,7 +427,7 @@ public class MarketEmulator : BaseLogReceiver, IMarketEmulator
 
 		foreach (var price in prices)
 		{
-			// A bar can hold fewer than four distinct prices; repeating one moves nothing.
+			// A repeat of the last price contributes no new print.
 			if (previous == price)
 				continue;
 
@@ -437,7 +445,7 @@ public class MarketEmulator : BaseLogReceiver, IMarketEmulator
 
 			emulator.ProcessTick(print, levelVolume, results);
 			_engine.CheckStopOrders(securityId, price, time, results);
-			CheckLimitOrders(securityId, price, time, results);
+			MatchAndPublishDepth(securityId, price, price, time, time, results);
 		}
 	}
 
@@ -448,10 +456,10 @@ public class MarketEmulator : BaseLogReceiver, IMarketEmulator
 		if (execMsg.DataType == DataType.Ticks)
 		{
 			emulator.ProcessTick(execMsg, SecurityEmulator.EmulatedLevelVolume, results);
-			if (execMsg.TradePrice is { } tickPrice)
+			if (execMsg.TradePrice is decimal tickPrice)
 			{
 				_engine.CheckStopOrders(execMsg.SecurityId, tickPrice, execMsg.LocalTime, results);
-				CheckLimitOrders(execMsg.SecurityId, tickPrice, execMsg.LocalTime, results);
+				MatchAndPublishDepth(execMsg.SecurityId, tickPrice, tickPrice, execMsg.LocalTime, execMsg.ServerTime, results);
 			}
 
 			if (emulator.HasTicksSubscription)
@@ -489,32 +497,31 @@ public class MarketEmulator : BaseLogReceiver, IMarketEmulator
 		}
 	}
 
+	private void MatchAndPublishDepth(SecurityId securityId, decimal? bid, decimal? ask, DateTime localTime, DateTime serverTime, List<Message> results)
+	{
+		var state = _engine.GetSecurityState(securityId);
+
+		if (state.OrderManager.Count > 0)
+			CheckLimitOrders(state, bid, ask, localTime, results);
+
+		if (state.HasDepthSubscription)
+			results.Add(state.OrderBook.ToMessage(localTime, serverTime));
+	}
+
 	/// <summary>
 	/// Re-evaluate resting limit orders against the current order book and execute the ones the
 	/// market has moved through. Unlike stop orders, limit orders are otherwise matched only at
 	/// registration time, so a tick/quote trading through a resting limit would leave it sitting
 	/// in the book and later fill at a price the market has left behind.
 	/// </summary>
-	private void CheckLimitOrders(SecurityId securityId, decimal? tradePrice, DateTime time, List<Message> results, bool publishDepth = true)
+	private void CheckLimitOrders(SecurityState state, decimal? bestBid, decimal? bestAsk, DateTime time, List<Message> results)
 	{
-		var state = _engine.GetSecurityState(securityId);
-
-		// Runs on every tick/quote. With no resting order there is nothing to sweep, so skip the
-		// BestBid/BestAsk reads and the scan entirely - the overwhelmingly common case.
-		if (state.OrderManager.Count == 0)
-			return;
-
-		// The print or opposite quote determines whether the market reached the order.
-		// The passive order itself determines the execution price.
-		var bestAsk = tradePrice ?? state.OrderBook.BestAsk?.price;
-		var bestBid = tradePrice ?? state.OrderBook.BestBid?.price;
-
 		// The active orders are scanned without copying. Crossed ones are collected into a lazily
 		// allocated list and filled after the scan, because filling removes them from the live
 		// collection - the common tick crosses nothing, so no list is allocated at all.
 		List<(EmulatorOrder order, decimal price)> toFill = null;
 
-		foreach (var order in state.OrderManager.GetActiveOrders(securityId))
+		foreach (var order in state.OrderManager.GetActiveOrders(state.SecurityId))
 		{
 			if (order.OrderType != OrderTypes.Limit)
 				continue;
@@ -542,9 +549,6 @@ public class MarketEmulator : BaseLogReceiver, IMarketEmulator
 
 		foreach (var (order, fillPrice) in toFill)
 			FillRestingOrder(order, state, fillPrice, time, results);
-
-		if (publishDepth && state.HasDepthSubscription)
-			results.Add(state.OrderBook.ToMessage(time, time));
 	}
 
 	private void FillRestingOrder(EmulatorOrder order, SecurityState state, decimal fillPrice, DateTime time, List<Message> results)
@@ -660,7 +664,7 @@ public class MarketEmulator : BaseLogReceiver, IMarketEmulator
 	/// Hand over every bar still held whose close falls no later than <paramref name="time"/>,
 	/// each at its own close and in order.
 	/// </summary>
-	private void ReleaseStoredCandles(DateTime time, List<Message> results)
+	private async ValueTask ReleaseStoredCandlesAsync(DateTime time, List<Message> results, CancellationToken cancellationToken)
 	{
 		while (true)
 		{
@@ -679,6 +683,21 @@ public class MarketEmulator : BaseLogReceiver, IMarketEmulator
 				break;
 
 			ProcessTime(next.Value, results);
+
+			// A clock jump may close the market before the strategy receives the last bar.
+			// Let it act on each close while that market is still available.
+			if (next.Value < time)
+			{
+				await ApplyCommissionsAsync(results, cancellationToken);
+				try
+				{
+					await PublishResultsAsync(results, cancellationToken);
+				}
+				finally
+				{
+					results.Clear();
+				}
+			}
 		}
 	}
 
@@ -887,9 +906,7 @@ internal class SecurityEmulator(MarketEmulator parent, MatchingEngineAdapter eng
 		RemoveSyntheticLevels();
 	}
 
-	// Returns the quote mid (current market) so the caller can match resting limit orders without
-	// re-reading the best bid/ask out of the message.
-	public decimal? ProcessLevel1(Level1ChangeMessage msg, List<Message> results)
+	public (decimal? bid, decimal? ask) ProcessLevel1(Level1ChangeMessage msg)
 	{
 		IsCandleMatchingMode = false;
 
@@ -904,39 +921,30 @@ internal class SecurityEmulator(MarketEmulator parent, MatchingEngineAdapter eng
 		askVol ??= _parent.RandomProvider.NextVolume();
 
 		var engineState = GetEngineState();
+		bidPrice = UpdateQuote(Sides.Buy, bidPrice, ref _synthBidPrice);
+		askPrice = UpdateQuote(Sides.Sell, askPrice, ref _synthAskPrice);
 		engineState.UpdateSteps(bidPrice ?? askPrice ?? 0, bidVol.Value);
 
 		if (bidPrice.HasValue || askPrice.HasValue)
 			engineState.ReopenMarket();
 
-		// Move the synthesized best bid/ask to the new quote instead of accumulating levels.
-		// Without removing the previous synthetic level the best bid/ask drift to historical
-		// extremes (same bug as ticks), making orders fill far from the market. Clearing only
-		// the synthetic market volume leaves any real resting orders intact.
-		if (bidPrice.HasValue)
+		return (bidPrice, askPrice);
+
+		// Omitted fields leave the book alone. Zero clears only the synthetic liquidity.
+		decimal? UpdateQuote(Sides side, decimal? price, ref decimal? previous)
 		{
-			if (_synthBidPrice is decimal prevBid && prevBid != bidPrice.Value)
-				engineState.OrderBook.UpdateLevel(Sides.Buy, prevBid, 0);
+			if (price is not decimal value)
+				return null;
 
-			engineState.OrderBook.UpdateLevel(Sides.Buy, bidPrice.Value, EmulatedLevelVolume);
-			_synthBidPrice = bidPrice.Value;
+			if (previous is decimal old && old != value)
+				engineState.OrderBook.UpdateLevel(side, old, 0);
+
+			if (value != 0)
+				engineState.OrderBook.UpdateLevel(side, value, EmulatedLevelVolume);
+
+			previous = value == 0 ? null : value;
+			return previous;
 		}
-
-		if (askPrice.HasValue)
-		{
-			if (_synthAskPrice is decimal prevAsk && prevAsk != askPrice.Value)
-				engineState.OrderBook.UpdateLevel(Sides.Sell, prevAsk, 0);
-
-			engineState.OrderBook.UpdateLevel(Sides.Sell, askPrice.Value, EmulatedLevelVolume);
-			_synthAskPrice = askPrice.Value;
-		}
-
-		if (_depthSubscription.HasValue)
-		{
-			results.Add(engineState.OrderBook.ToMessage(msg.LocalTime, msg.ServerTime));
-		}
-
-		return bidPrice is decimal b && askPrice is decimal a ? (b + a) / 2 : bidPrice ?? askPrice;
 	}
 
 	/// <summary>
@@ -964,11 +972,7 @@ internal class SecurityEmulator(MarketEmulator parent, MatchingEngineAdapter eng
 		var spread = priceStep * _parent.Settings.SpreadSize;
 
 		if (_hasDepthData || tradePrice <= 0)
-		{
-			if (_depthSubscription.HasValue)
-				results.Add(engineState.OrderBook.ToMessage(tick.LocalTime, tick.ServerTime));
 			return;
-		}
 
 		// Remove the levels synthesized from the previous tick so the book tracks the current
 		// price instead of accumulating stale ones. Accumulation made the best bid/ask drift to
@@ -1014,11 +1018,6 @@ internal class SecurityEmulator(MarketEmulator parent, MatchingEngineAdapter eng
 
 		_synthBidPrice = bidPrice;
 		_synthAskPrice = askPrice;
-
-		if (_depthSubscription.HasValue)
-		{
-			results.Add(engineState.OrderBook.ToMessage(tick.LocalTime, tick.ServerTime));
-		}
 	}
 
 	private void RemoveSyntheticLevels()
