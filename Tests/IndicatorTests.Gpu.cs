@@ -385,6 +385,35 @@ partial class IndicatorTests
 	}
 
 	[TestMethod]
+	public void GpuFisherTracksRollingMediansAndLaggedSignal()
+	{
+		var start = new DateTime(2020, 1, 1).UtcKind();
+		// The range rolls past the first low, collapses to a single price, then reverses.
+		decimal[] medians = [100m, 102m, 104m, 103m, 103m, 103m, 99m, 97m];
+		var candles = medians.Select((price, i) => new TimeFrameCandleMessage
+		{
+			OpenTime = start.AddMinutes(i),
+			OpenPrice = price,
+			HighPrice = price + 6m,
+			LowPrice = price - 6m,
+			ClosePrice = price + 3m,
+			TotalVolume = 1m,
+			State = CandleStates.Finished,
+		}).ToArray();
+
+		var cpu = new EhlersFisherTransform { Length = 3 };
+		var expected = candles.Select(c => cpu.Process(c)).ToArray();
+		var bars = candles.Select(c => new GpuCandle(c.OpenTime, c.OpenPrice, c.HighPrice, c.LowPrice, c.ClosePrice, c.TotalVolume)).ToArray();
+		var (context, accelerator) = GetGpu();
+		GpuEhlersFisherTransformResult[] results;
+
+		using (_gpuLock.EnterScope())
+			results = new GpuEhlersFisherTransformCalculator(context, accelerator).Calculate([bars], [new(cpu.Length)])[0][0];
+
+		CompareValues([.. results.Select(r => r.ToValue(cpu))], expected, cpu.ToString(), true, 0.00001m);
+	}
+
+	[TestMethod]
 	public async Task GpuAdaptiveLaguerreFilterPreservesPrecisionWithSlowDecay()
 	{
 		var candles = await LoadCandles(Helper.CreateSecurityId(), new DateTime(2000, 1, 1).UtcKind(), TimeSpan.FromMinutes(1));

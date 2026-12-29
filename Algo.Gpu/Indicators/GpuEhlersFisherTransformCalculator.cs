@@ -6,7 +6,7 @@ namespace StockSharp.Algo.Gpu.Indicators;
 /// <remarks>
 /// Initializes a new instance of the <see cref="GpuEhlersFisherTransformParams"/> struct.
 /// </remarks>
-/// <param name="length">Lookback length for high/low range.</param>
+/// <param name="length">Lookback length for the median price range.</param>
 [StructLayout(LayoutKind.Sequential)]
 public struct GpuEhlersFisherTransformParams(int length) : IGpuIndicatorParams
 {
@@ -230,37 +230,29 @@ public class GpuEhlersFisherTransformCalculator : GpuIndicatorCalculatorBase<Ehl
 
 			if (i >= L - 1)
 			{
-				var start = i - (L - 1);
-				if (start < 0)
-					start = 0;
+				var median = (candle.High + candle.Low) * 0.5f;
+				var high = median;
+				var low = median;
 
-				var maxHigh = float.MinValue;
-				var minLow = float.MaxValue;
-
-				for (var j = start; j <= i; j++)
+				for (var j = i - L + 1; j < i; j++)
 				{
 					var c = flatCandles[offset + j];
-					if (c.High > maxHigh)
-						maxHigh = c.High;
-					if (c.Low < minLow)
-						minLow = c.Low;
+					var price = (c.High + c.Low) * 0.5f;
+					if (price > high)
+						high = price;
+					if (price < low)
+						low = price;
 				}
 
-				var diff = maxHigh - minLow;
-				if (diff <= 0f)
-					diff = 1e-6f;
-
-				var median = 0.5f * (candle.High + candle.Low);
-				var normalized = ((median - minLow) / diff) - 0.5f;
-				var value = 0.5f * normalized;
-				value = 0.66f * value + 0.67f * prevValue;
+				var centered = high == low ? 0f : (median - low) / (high - low) - 0.5f;
+				var value = 0.66f * centered + 0.67f * prevValue;
 
 				if (value > 0.999f)
 					value = 0.999f;
 				else if (value < -0.999f)
 					value = -0.999f;
 
-				var fisher = 0.5f * MathF.Log((1f + value) / (1f - value));
+				var fisher = 0.5f * MathF.Log((1f + value) / (1f - value)) + 0.5f * currValue;
 
 				result.MainLine = fisher;
 				result.TriggerLine = currValue;
