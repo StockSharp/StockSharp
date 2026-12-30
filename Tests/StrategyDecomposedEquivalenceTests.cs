@@ -103,7 +103,7 @@ public class StrategyDecomposedEquivalenceTests : BaseTestClass
 		};
 	}
 
-	private static void AttachAndActivate(TestStrategy strategy, Subscription sub, Order order)
+	private static void AttachAndActivate(Strategy strategy, Subscription sub, Order order)
 	{
 		order.StrategyId = strategy.Id.To<string>();
 		strategy.OnConnectorOrderReceived(sub, order);
@@ -1729,6 +1729,202 @@ public class StrategyDecomposedEquivalenceTests : BaseTestClass
 	}
 
 	// --- Behavioral tests ---
+
+	[TestMethod]
+	[DataRow(false, false, false)]
+	[DataRow(true, false, false)]
+	[DataRow(false, true, false)]
+	[DataRow(false, false, true)]
+	[Timeout(10_000, CooperativeCancellation = true)]
+	public async Task StopKeepsTransactionsUntilCancellationSettles(bool fullyFilled, bool rejected, bool lateRegistration)
+	{
+		var connector = CreateMockConnector();
+		connector.SetupGet(c => c.ConnectionState).Returns(ConnectionStates.Connected);
+		var states = new Queue<Message>();
+		connector.Setup(c => c.SendOutMessageAsync(It.IsAny<Message>(), It.IsAny<CancellationToken>()))
+			.Callback<Message, CancellationToken>((message, _) => states.Enqueue(message));
+		var security = CreateSecurity();
+		var portfolio = CreatePortfolio();
+		using var strategy = new ConfigStrategy { Connector = connector.Object, Security = security, Portfolio = portfolio };
+		await strategy.StartAsync(CancellationToken);
+		await strategy.Engine.OnMessageAsync(states.Dequeue(), CancellationToken);
+		var transactions = strategy.OrderLookup;
+		var buy = CreateOrder(security, portfolio, Sides.Buy, 100m, 1m);
+		AttachAndActivate(strategy, transactions, buy);
+		strategy.OnTradeReceived(transactions, CreateTrade(buy, 1, 100m, 1m));
+		buy.State = OrderStates.Done;
+		buy.Balance = 0;
+		strategy.OnConnectorOrderReceived(transactions, buy);
+		var sell = CreateOrder(security, portfolio, Sides.Sell, 101m, 1m, 2);
+		sell.StrategyId = strategy.Id.To<string>();
+		strategy.OnConnectorOrderReceived(transactions, sell);
+		if (!lateRegistration)
+		{
+			sell.State = OrderStates.Active;
+			strategy.OnConnectorOrderReceived(transactions, sell);
+		}
+		AreEqual(1m, strategy.Position);
+
+		await strategy.StopAsync(CancellationToken);
+		await strategy.Engine.OnMessageAsync(states.Dequeue(), CancellationToken);
+		if (lateRegistration)
+		{
+			connector.Verify(c => c.CancelOrder(sell), Times.Never);
+			AreEqual(0, states.Count);
+			sell.State = OrderStates.Active;
+			strategy.OnConnectorOrderReceived(transactions, sell);
+		}
+		connector.Verify(c => c.CancelOrder(sell), Times.Once);
+		AreEqual(0, states.Count, "Stopped must wait for the outcome of the cancellation.");
+		strategy.OnTradeReceived(transactions, CreateTrade(sell, 2, 101m, 0.4m));
+		sell.Balance = 0.6m;
+		strategy.OnConnectorOrderReceived(transactions, sell);
+		AreEqual(0.6m, strategy.Position);
+		AreEqual(0, states.Count);
+
+		if (rejected)
+		{
+			connector.Raise(c => c.OrderCancelFailed += null, new OrderFail { Order = sell, Error = new InvalidOperationException("Refused") });
+			AreEqual(OrderStates.Active, sell.State);
+			AreEqual(LogLevels.Error, strategy.ErrorState);
+		}
+		else
+		{
+			if (fullyFilled)
+			{
+				strategy.OnTradeReceived(transactions, CreateTrade(sell, 3, 101m, 0.6m));
+				sell.Balance = 0;
+			}
+			sell.State = OrderStates.Done;
+			strategy.OnConnectorOrderReceived(transactions, sell);
+		}
+
+		// A repeated stop before the queued Stopped message returns must be a no-op.
+		await strategy.StopAsync(CancellationToken);
+		await strategy.Engine.OnMessageAsync(states.Single(), CancellationToken);
+		AreEqual(ProcessStates.Stopped, strategy.ProcessState);
+		AreEqual(fullyFilled ? 0m : 0.6m, strategy.Position);
+		IsFalse(strategy.Subscriptions.CanProcess(transactions));
+		connector.Verify(c => c.CancelOrder(sell), Times.Once);
+	}
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	[Timeout(10_000, CooperativeCancellation = true)]
+	public async Task StopWaitsForTheExecutedPartOfACancelledOrder(bool earlierFill)
+	{
+		var connector = CreateMockConnector();
+		connector.SetupGet(c => c.ConnectionState).Returns(ConnectionStates.Connected);
+		var security = CreateSecurity();
+		var portfolio = CreatePortfolio();
+		using var strategy = new ConfigStrategy { Connector = connector.Object, Security = security, Portfolio = portfolio };
+		connector.Setup(c => c.SendOutMessageAsync(It.IsAny<Message>(), It.IsAny<CancellationToken>()))
+			.Returns((Message message, CancellationToken token) => strategy.OnNewMessage(message, token));
+		await strategy.StartAsync(CancellationToken);
+		var transactions = strategy.OrderLookup;
+		var order = CreateOrder(security, portfolio, Sides.Buy, 100m, earlierFill ? 4m : 3m);
+		AttachAndActivate(strategy, transactions, order);
+		if (earlierFill)
+			strategy.OnTradeReceived(transactions, CreateTrade(order, 3, 100m, 1m));
+		await strategy.StopAsync(CancellationToken);
+
+		order.State = OrderStates.Done;
+		order.Balance = 1m;
+		strategy.OnConnectorOrderReceived(transactions, order);
+		AreEqual(ProcessStates.Stopping, strategy.ProcessState);
+		var first = CreateTrade(order, 1, 100m, 1m);
+		strategy.OnTradeReceived(transactions, first);
+		strategy.OnTradeReceived(transactions, first);
+		AreEqual(ProcessStates.Stopping, strategy.ProcessState);
+		strategy.OnTradeReceived(transactions, CreateTrade(order, 2, 100m, 1m));
+
+		AreEqual(earlierFill ? 3 : 2, strategy.MyTrades.Count());
+		AreEqual(1m, order.Balance);
+		AreEqual(order.Volume - 1m, strategy.Position);
+		AreEqual(ProcessStates.Stopped, strategy.ProcessState);
+		IsFalse(strategy.Subscriptions.CanProcess(transactions));
+	}
+
+	[TestMethod]
+	[Timeout(10_000, CooperativeCancellation = true)]
+	public async Task StopRetriesOnlyTheFailedFinalMessage()
+	{
+		var connector = CreateMockConnector();
+		connector.SetupGet(c => c.ConnectionState).Returns(ConnectionStates.Connected);
+		using var strategy = new ConfigStrategy { Connector = connector.Object, Security = CreateSecurity(), Portfolio = CreatePortfolio() };
+		var attempts = 0;
+		var stopping = 0;
+		connector.Setup(c => c.SendOutMessageAsync(It.IsAny<Message>(), It.IsAny<CancellationToken>()))
+			.Returns((Message message, CancellationToken token) =>
+			{
+				if (message is StrategyEngine.StrategyStateMessage state)
+				{
+					if (state.RequestedState == ProcessStates.Stopping)
+						stopping++;
+					if (state.RequestedState == ProcessStates.Stopped && ++attempts == 1)
+						return ValueTask.FromException(new IOException("Failed to send Stopped."));
+				}
+				return strategy.OnNewMessage(message, token);
+			});
+
+		await strategy.StartAsync(CancellationToken);
+		await ThrowsExactlyAsync<IOException>(() => strategy.StopAsync(CancellationToken).AsTask());
+		AreEqual(ProcessStates.Stopping, strategy.ProcessState);
+		await strategy.StopAsync(CancellationToken);
+		AreEqual(ProcessStates.Stopped, strategy.ProcessState);
+		AreEqual(1, stopping);
+		AreEqual(2, attempts);
+	}
+
+	[TestMethod]
+	[Timeout(10_000, CooperativeCancellation = true)]
+	public async Task StopReportsASynchronousCancellationFailure()
+	{
+		var connector = CreateMockConnector();
+		connector.SetupGet(c => c.ConnectionState).Returns(ConnectionStates.Connected);
+		var security = CreateSecurity();
+		var portfolio = CreatePortfolio();
+		using var strategy = new ConfigStrategy { Connector = connector.Object, Security = security, Portfolio = portfolio };
+		connector.Setup(c => c.SendOutMessageAsync(It.IsAny<Message>(), It.IsAny<CancellationToken>()))
+			.Returns((Message message, CancellationToken token) => strategy.OnNewMessage(message, token));
+		await strategy.StartAsync(CancellationToken);
+		var order = CreateOrder(security, portfolio, Sides.Buy, 100m, 1m);
+		AttachAndActivate(strategy, strategy.OrderLookup, order);
+		var rejection = new InvalidOperationException("The order cannot be cancelled");
+		connector.Setup(c => c.CancelOrder(order)).Throws(rejection);
+		var failures = new List<OrderFail>();
+		strategy.OrderCancelFailReceived += (_, fail) => failures.Add(fail);
+		await strategy.StopAsync(CancellationToken);
+		AreEqual(ProcessStates.Stopped, strategy.ProcessState);
+		AreSame(rejection, failures.Single().Error);
+		AreSame(rejection, strategy.LastError);
+		AreEqual(OrderStates.Active, order.State);
+		AreEqual(0m, strategy.Position);
+	}
+
+	[TestMethod]
+	[Timeout(10_000, CooperativeCancellation = true)]
+	public async Task DisconnectWhileWaitingForCancellationDoesNotInventAFill()
+	{
+		var connector = CreateMockConnector();
+		connector.SetupGet(c => c.ConnectionState).Returns(ConnectionStates.Connected);
+		var security = CreateSecurity();
+		var portfolio = CreatePortfolio();
+		using var strategy = new ConfigStrategy { Connector = connector.Object, Security = security, Portfolio = portfolio };
+		connector.Setup(c => c.SendOutMessageAsync(It.IsAny<Message>(), It.IsAny<CancellationToken>()))
+			.Returns((Message message, CancellationToken token) => strategy.OnNewMessage(message, token));
+		await strategy.StartAsync(CancellationToken);
+		var order = CreateOrder(security, portfolio, Sides.Buy, 100m, 1m);
+		AttachAndActivate(strategy, strategy.OrderLookup, order);
+		await strategy.StopAsync(CancellationToken);
+		AreEqual(ProcessStates.Stopping, strategy.ProcessState);
+		connector.SetupGet(c => c.ConnectionState).Returns(ConnectionStates.Disconnected);
+		connector.Raise(c => c.Disconnected += null);
+		AreEqual(ProcessStates.Stopped, strategy.ProcessState);
+		AreEqual(OrderStates.Active, order.State);
+		AreEqual(0m, strategy.Position);
+	}
 
 	[TestMethod]
 	public async Task Gap_CancelOrdersWhenStopping_ActiveOrdersCancelled()

@@ -338,6 +338,150 @@ public class ConnectorBasketTests : BaseTestClass
 	#region Order Registration
 
 	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	[Timeout(10_000, CooperativeCancellation = true)]
+	public async Task StrategyReceivesTheOrderErrorBeforeItStops(bool accepted)
+	{
+		var (connector, adapter, _) = CreateConnectorWithBasketState(new PassThroughMessageChannel());
+		using var connection = connector;
+		await connector.ConnectAsync(CancellationToken);
+		var security = new Security { Id = "AAPL@TEST" };
+		await connector.SendOutMessageAsync(security.ToMessage(), CancellationToken);
+		using var strategy = new Strategy { Connector = connector, Security = security, Portfolio = new Portfolio { Name = "Test" } };
+		await strategy.StartAsync(CancellationToken);
+		var order = strategy.BuyLimit(100m, 1m);
+		if (accepted)
+			await adapter.SimulateOrderExecution(order.TransactionId, CancellationToken, OrderStates.Active, orderId: 123);
+
+		AreEqual(accepted ? OrderStates.Active : OrderStates.Pending, order.State);
+		var failures = new List<OrderFail>();
+		strategy.OrderRegisterFailReceived += (_, fail) => failures.Add(fail);
+		strategy.OrderCancelFailReceived += (_, fail) => failures.Add(fail);
+		await strategy.StopAsync(CancellationToken);
+		AreEqual(ProcessStates.Stopping, strategy.ProcessState);
+		var rejection = new InvalidOperationException("Request rejected");
+		var requestId = accepted ? adapter.LastCancelMessage.TransactionId : order.TransactionId;
+		await adapter.SimulateOrderExecution(requestId, CancellationToken, orderId: accepted ? 123 : null, error: rejection);
+
+		AreEqual(ProcessStates.Stopped, strategy.ProcessState);
+		AreSame(rejection, failures.Single().Error);
+		AreSame(rejection, strategy.LastError);
+		AreEqual(accepted ? OrderStates.Active : OrderStates.Failed, order.State);
+	}
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	[Timeout(10_000, CooperativeCancellation = true)]
+	public async Task StopIncludesTheTradeFromTheFinalOrderReport(bool accepted)
+	{
+		var (connector, adapter, _) = CreateConnectorWithBasketState(new PassThroughMessageChannel());
+		using var connection = connector;
+		await connector.ConnectAsync(CancellationToken);
+		var security = new Security { Id = "AAPL@TEST" };
+		await connector.SendOutMessageAsync(security.ToMessage(), CancellationToken);
+		using var strategy = new Strategy { Connector = connector, Security = security, Portfolio = new Portfolio { Name = "Test" } };
+		await strategy.StartAsync(CancellationToken);
+		var order = strategy.BuyLimit(100m, 1m);
+		if (accepted)
+			await adapter.SimulateOrderExecution(order.TransactionId, CancellationToken, OrderStates.Active, orderId: 123);
+
+		var tradesAtStop = 0;
+		strategy.ProcessStateChanged += s =>
+		{
+			if (s.ProcessState == ProcessStates.Stopped)
+				tradesAtStop = strategy.MyTrades.Count();
+		};
+		await strategy.StopAsync(CancellationToken);
+		AreEqual(ProcessStates.Stopping, strategy.ProcessState);
+
+		await adapter.SimulateData(order.TransactionId, new ExecutionMessage
+		{
+			DataTypeEx = DataType.Transactions,
+			SecurityId = security.ToSecurityId(),
+			OrderId = 123,
+			OrderState = OrderStates.Done,
+			HasOrderInfo = true,
+			OrderVolume = 1m,
+			Balance = 0m,
+			TradeId = 456,
+			TradePrice = 100m,
+			TradeVolume = 1m,
+			ServerTime = DateTime.UtcNow,
+		}, CancellationToken);
+
+		AreEqual(1, tradesAtStop);
+		AreEqual(1m, strategy.Position);
+		AreEqual(100m, strategy.MyTrades.Single().Trade.Price);
+		AreEqual(ProcessStates.Stopped, strategy.ProcessState);
+	}
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	[Timeout(10_000, CooperativeCancellation = true)]
+	public async Task StopAccountsForAPartialFillReportedBeforeCancellation(bool delayTrade)
+	{
+		var (connector, adapter, _) = CreateConnectorWithBasketState(new PassThroughMessageChannel());
+		using var connection = connector;
+		await connector.ConnectAsync(CancellationToken);
+		var security = new Security { Id = "AAPL@TEST", PriceStep = 0.01m, VolumeStep = 1m };
+		await connector.SendOutMessageAsync(security.ToMessage(), CancellationToken);
+		using var strategy = new Strategy
+		{
+			Connector = connector, Security = security, Portfolio = new Portfolio { Name = "Test" }, WaitAllTrades = true,
+		};
+		await strategy.StartAsync(CancellationToken);
+		var tradesAtStop = -1;
+		strategy.ProcessStateChanged += s =>
+		{
+			if (s.ProcessState == ProcessStates.Stopped)
+				tradesAtStop = strategy.MyTrades.Count();
+		};
+
+		var order = strategy.BuyLimit(100m, 3m);
+		var request = adapter.ActiveOrders[order.TransactionId];
+		var exchange = new MatchingEngineAdapter();
+		var results = new List<Message>();
+		exchange.ProcessMessage(new QuoteChangeMessage
+		{
+			SecurityId = request.SecurityId, LocalTime = request.LocalTime, ServerTime = request.LocalTime,
+			Bids = [new(98m, 5m)], Asks = [new(99m, 1m)],
+		}, results);
+		exchange.ProcessMessage(request, results);
+
+		// The venue delivers its order and trade streams independently.
+		var fill = results.OfType<ExecutionMessage>().Single(m => m.HasTradeInfo());
+		foreach (var report in results.OfType<ExecutionMessage>().Where(m => m.HasOrderInfo))
+			await adapter.SimulateData(report.OriginalTransactionId, report, CancellationToken);
+
+		AreEqual(OrderStates.Active, order.State);
+		AreEqual(2m, order.Balance);
+		if (!delayTrade)
+			await adapter.SimulateData(fill.OriginalTransactionId, fill, CancellationToken);
+
+		await strategy.StopAsync(CancellationToken);
+		AreEqual(ProcessStates.Stopping, strategy.ProcessState);
+		results.Clear();
+		exchange.ProcessMessage(adapter.LastCancelMessage, results);
+		var cancelled = results.OfType<ExecutionMessage>().Single(m => m.HasOrderInfo);
+		await adapter.SimulateData(cancelled.OriginalTransactionId, cancelled, CancellationToken);
+		AreEqual(OrderStates.Done, order.State);
+		AreEqual(2m, order.Balance);
+		if (delayTrade)
+		{
+			AreEqual(ProcessStates.Stopping, strategy.ProcessState);
+			await adapter.SimulateData(fill.OriginalTransactionId, fill, CancellationToken);
+		}
+
+		AreEqual(1, tradesAtStop);
+		AreEqual(99m, strategy.MyTrades.Single().Trade.Price);
+		AreEqual(1m, strategy.Position);
+		AreEqual(ProcessStates.Stopped, strategy.ProcessState);
+	}
+
+	[TestMethod]
 	[Timeout(10_000, CooperativeCancellation = true)]
 	public async Task ConnectorBasket_RegisterOrder_Basic()
 	{

@@ -17,11 +17,9 @@ public class StrategyEngine
 	private IPnLManager _pnlManager;
 	private ProcessStates _processState;
 	private DateTime _lastPnlRefreshTime;
-	// Set once a stop is requested and kept until the final Stopped is emitted. Used (instead of the
-	// round-trip-updated ProcessState) to gate TryFinalStopAsync, so the Stopped message is emitted in the
-	// same request even before the Stopping message has been processed back, while the rule-completion
-	// re-drive stays a no-op during normal running.
-	private bool _stopRequested;
+	// Requested state can run ahead of ProcessState until the connector returns its messages.
+	private ProcessStates _requestedState;
+	private volatile bool _dispatchingStop;
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="StrategyEngine"/>.
@@ -64,9 +62,23 @@ public class StrategyEngine
 		if (_processState == ProcessStates.Stopped && value == ProcessStates.Stopping)
 			throw new InvalidOperationException($"Cannot transition from Stopped to Stopping.");
 
-		_processState = value;
-		await _stateChangedAsync(value, cancellationToken).NoWait();
-		StateChanged?.Invoke(value);
+		// A connector can reply inline while the strategy is still issuing other cancellations.
+		_dispatchingStop = value == ProcessStates.Stopping;
+		try
+		{
+			if (value == ProcessStates.Started)
+				_requestedState = value;
+			_processState = value;
+			await _stateChangedAsync(value, cancellationToken).NoWait();
+			StateChanged?.Invoke(value);
+		}
+		finally
+		{
+			_dispatchingStop = false;
+		}
+
+		if (value == ProcessStates.Stopping)
+			await TryFinalStopAsync(cancellationToken);
 	}
 
 	/// <summary>
@@ -108,7 +120,7 @@ public class StrategyEngine
 	public ValueTask RequestStartAsync(CancellationToken cancellationToken)
 	{
 		_processState = ProcessStates.Stopped; // ensure clean state
-		_stopRequested = false;
+		_requestedState = ProcessStates.Stopped;
 		return _host.SendOutMessageAsync(new StrategyStateMessage(_host.StrategyId, ProcessStates.Started), cancellationToken);
 	}
 
@@ -117,11 +129,27 @@ public class StrategyEngine
 	/// </summary>
 	public async ValueTask RequestStopAsync(CancellationToken cancellationToken)
 	{
-		if (ProcessState == ProcessStates.Stopped)
+		if (ProcessState == ProcessStates.Stopping)
+		{
+			await TryFinalStopAsync(cancellationToken);
+			return;
+		}
+
+		if (ProcessState == ProcessStates.Stopped ||
+			Interlocked.CompareExchange(ref _requestedState, ProcessStates.Stopping, ProcessStates.Started) != ProcessStates.Started)
 			return;
 
-		_stopRequested = true;
-		await _host.SendOutMessageAsync(new StrategyStateMessage(_host.StrategyId, ProcessStates.Stopping), cancellationToken);
+		try
+		{
+			await _host.SendOutMessageAsync(new StrategyStateMessage(_host.StrategyId, ProcessStates.Stopping), cancellationToken);
+		}
+		catch
+		{
+			// An inline response may have already entered Stopping and failed to send Stopped.
+			if (ProcessState == ProcessStates.Started)
+				Interlocked.CompareExchange(ref _requestedState, ProcessStates.Started, ProcessStates.Stopping);
+			throw;
+		}
 		await TryFinalStopAsync(cancellationToken);
 	}
 
@@ -131,16 +159,27 @@ public class StrategyEngine
 	/// <see cref="ProcessStates.Stopping"/>; the method is re-driven once the gating condition clears
 	/// (e.g. on rule completion).
 	/// </summary>
-	public ValueTask TryFinalStopAsync(CancellationToken cancellationToken)
+	public async ValueTask TryFinalStopAsync(CancellationToken cancellationToken)
 	{
-		if (!_stopRequested)
-			return default;
+		if (_dispatchingStop || _requestedState != ProcessStates.Stopping)
+			return;
 
 		if (CanFinalStop is { } gate && !gate())
-			return default;
+			return;
 
-		_stopRequested = false;
-		return _host.SendOutMessageAsync(new StrategyStateMessage(_host.StrategyId, ProcessStates.Stopped), cancellationToken);
+		if (Interlocked.CompareExchange(ref _requestedState, ProcessStates.Stopped, ProcessStates.Stopping) != ProcessStates.Stopping)
+			return;
+
+		try
+		{
+			await _host.SendOutMessageAsync(new StrategyStateMessage(_host.StrategyId, ProcessStates.Stopped), cancellationToken);
+		}
+		catch
+		{
+			if (ProcessState != ProcessStates.Stopped)
+				Interlocked.CompareExchange(ref _requestedState, ProcessStates.Stopping, ProcessStates.Stopped);
+			throw;
+		}
 	}
 
 	/// <summary>
@@ -300,7 +339,7 @@ public class StrategyEngine
 	{
 		_processState = ProcessStates.Stopped;
 		_lastPnlRefreshTime = default;
-		_stopRequested = false;
+		_requestedState = ProcessStates.Stopped;
 	}
 
 	/// <summary>

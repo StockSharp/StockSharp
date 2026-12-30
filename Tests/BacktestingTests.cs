@@ -1689,6 +1689,8 @@ public class BacktestingTests : BaseTestClass
 		public Order EntryOrder { get; private set; }
 		public DateTime? EntryTime { get; private set; }
 
+		public void StopOnNextMessage() => RequestStop();
+
 		protected override void OnStarted2(DateTime time)
 		{
 			base.OnStarted2(time);
@@ -1946,6 +1948,62 @@ public class BacktestingTests : BaseTestClass
 		AreEqual(OrderStates.Done, entry.State);
 		AreEqual(1m - volume, entry.Balance);
 		AreEqual(0.01m, strategy.Commission);
+	}
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	[Timeout(45_000, CooperativeCancellation = true)]
+	public async Task StopWithALiveOrderAtTheEndOfHistory(bool stopWhileConnected)
+	{
+		if (SkipIfNoHistoryData()) return;
+
+		var btc = new Security { Id = Paths.HistoryDefaultSecurity, PriceStep = 0.1m, VolumeStep = 0.001m };
+		var ton = new Security { Id = Paths.HistoryDefaultSecurity2, PriceStep = 0.0001m, VolumeStep = 0.1m };
+		var portfolio = Helper.CreatePortfolio();
+		var frame = TimeSpan.FromMinutes(1);
+		var start = Paths.HistoryBeginDate;
+		await using var connector = CreateDeterministicConnector(new CollectionSecurityProvider([btc, ton]),
+			new CollectionPortfolioProvider([portfolio]), GetHistoryStorage(), start, start.AddMinutes(10));
+		using var strategy = new FirstBarStrategy { Connector = connector, Security = btc, Portfolio = portfolio, TimeFrame = frame, Volume = 1m };
+		var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var failures = new List<Exception>();
+		connector.SubscriptionFailed += (_, error, _) => failures.Add(error);
+		connector.OrderCancelFailReceived += (_, fail) => failures.Add(fail.Error);
+		strategy.ProcessStateChanged += s =>
+		{
+			if (s.ProcessState == ProcessStates.Stopped)
+				stopped.SetResult();
+		};
+		Order limit = null;
+		strategy.OwnTradeReceived += (_, trade) =>
+		{
+			limit ??= strategy.SellLimit(Math.Ceiling(trade.Trade.Price * 1.05m), 1m);
+		};
+		var (completed, errors, _) = await RunToTheEndAsync(connector, async () =>
+		{
+			strategy.Reset();
+			await strategy.StartAsync(CancellationToken);
+			connector.Connect();
+			connector.Subscribe(new(frame.TimeFrame(), ton));
+			connector.CandleReceived += (_, candle) =>
+			{
+				if (stopWhileConnected && limit?.State == OrderStates.Active && strategy.ProcessState == ProcessStates.Started)
+					strategy.StopOnNextMessage();
+			};
+			await connector.StartAsync(CancellationToken);
+		});
+		IsTrue(completed);
+		IsNotNull(limit);
+		if (!stopWhileConnected)
+			await strategy.StopAsync(CancellationToken);
+		await stopped.Task.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken);
+		AreEqual(0, errors.Length, string.Join(Environment.NewLine, errors.Select(e => e.Message)));
+		AreEqual(0, failures.Count, string.Join(Environment.NewLine, failures.Select(e => e.Message)));
+		AreEqual(1m, strategy.Position);
+		IsTrue(strategy.MyTrades.Single().Trade.Price > 0m);
+		if (stopWhileConnected)
+			AreEqual(OrderStates.Done, limit.State);
 	}
 
 	[TestMethod]
@@ -3154,7 +3212,7 @@ public class BacktestingTests : BaseTestClass
 	}
 
 	/// <summary>
-	/// Tests that multiple securities can be backtested.
+	/// Three strategies share a connector and portfolio. Two also share a security.
 	/// </summary>
 	[TestMethod]
 	[Timeout(180_000, CooperativeCancellation = true)]
@@ -3194,27 +3252,32 @@ public class BacktestingTests : BaseTestClass
 				Interlocked.Increment(ref candles2);
 		};
 
-		var strategy1 = new SmaStrategy
+		SmaStrategy CreateStrategy(Security security, int shortPeriod) => new()
 		{
 			Connector = connector,
-			Security = security1,
+			Security = security,
 			Portfolio = portfolio,
 			Volume = 1,
 			CandleType = TimeSpan.FromMinutes(1).TimeFrame(),
 			Long = 80,
-			Short = 30,
+			Short = shortPeriod,
+			WaitRulesOnStop = false,
 		};
 
-		var strategy2 = new SmaStrategy
+		using var first = CreateStrategy(security1, 30);
+		using var second = CreateStrategy(security2, 30);
+		using var third = CreateStrategy(security2, 20);
+		var strategies = new[] { first, second, third };
+
+		// Record submissions independently of the connector's notifications. Completed
+		// orders can be recycled before the end of the replay.
+		var runs = strategies.Select(strategy => new
 		{
-			Connector = connector,
-			Security = security2,
-			Portfolio = portfolio,
-			Volume = 1,
-			CandleType = TimeSpan.FromMinutes(1).TimeFrame(),
-			Long = 80,
-			Short = 30,
-		};
+			Strategy = strategy,
+			Submitted = new SynchronizedList<Order>(),
+			Reported = new SynchronizedList<long>(),
+			Fills = new SynchronizedList<MyTrade>(),
+		}).ToArray();
 
 		var tcs = new TaskCompletionSource<bool>();
 		connector.StateChanged2 += state =>
@@ -3223,13 +3286,16 @@ public class BacktestingTests : BaseTestClass
 				tcs.TrySetResult(true);
 		};
 
-		// Start strategies before emulation (like BaseOptimizer.StartIteration)
-		strategy1.WaitRulesOnStop = false;
-		strategy1.Reset();
-		strategy2.WaitRulesOnStop = false;
-		strategy2.Reset();
-		await strategy1.StartAsync(CancellationToken);
-		await strategy2.StartAsync(CancellationToken);
+		foreach (var run in runs)
+		{
+			var strategy = run.Strategy;
+			strategy.Reset();
+			strategy.OrderRegistering += order => run.Submitted.Add(order);
+			strategy.OrderReceived += (_, order) => run.Reported.Add(order.TransactionId);
+			strategy.OwnTradeReceived += (_, trade) => run.Fills.Add(trade);
+			await strategy.StartAsync(CancellationToken);
+		}
+
 		connector.Connect();
 		await connector.StartAsync(CancellationToken);
 
@@ -3241,14 +3307,27 @@ public class BacktestingTests : BaseTestClass
 			Fail("Backtest did not complete in time");
 		}
 
-		await strategy1.StopAsync(CancellationToken);
-		await strategy2.StopAsync(CancellationToken);
+		foreach (var strategy in strategies)
+			await strategy.StopAsync(CancellationToken);
 
 		Console.WriteLine($"Candles: {security1.Id}={candles1}, {security2.Id}={candles2}");
 
-		// Both strategies should have completed
-		strategy1.ProcessState.AssertEqual(ProcessStates.Stopped, "Strategy 1 should be stopped");
-		strategy2.ProcessState.AssertEqual(ProcessStates.Stopped, "Strategy 2 should be stopped");
+		foreach (var run in runs)
+		{
+			var strategy = run.Strategy;
+			var owner = $"{strategy.Security.Id} SMA {strategy.Short}/{strategy.Long}";
+			var expected = run.Submitted.Select(order => order.TransactionId).ToHashSet();
+			var reported = run.Reported.Distinct().ToArray();
+			var fills = run.Fills.ToArray();
+			Console.WriteLine($"{owner}: submitted={expected.Count}, reported={reported.Length}, fills={fills.Length}");
+
+			AreEqual(ProcessStates.Stopped, strategy.ProcessState, owner);
+			IsTrue(expected.Count > 0, $"No orders submitted by {owner}");
+			AreEquivalent(expected.ToArray(), reported, $"Order notifications for {owner}");
+			IsTrue(fills.Length > 0, $"No fills for {owner}");
+			IsTrue(fills.All(t => expected.Contains(t.Order.TransactionId)), $"Foreign fills reported to {owner}");
+			AreEqual(fills.Sum(t => t.GetPosition()), strategy.Position, $"Net position for {owner}");
+		}
 
 		// The real point of a multi-security backtest: data for BOTH securities must be replayed.
 		// The previous test would pass even if security2 stayed completely silent (no subscription,

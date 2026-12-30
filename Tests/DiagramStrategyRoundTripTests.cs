@@ -1204,6 +1204,115 @@ public partial class DiagramStrategyRoundTripTests : BaseTestClass
 	}
 
 	[TestMethod]
+	[DataRow(false, false, false)]
+	[DataRow(true, false, false)]
+	[DataRow(false, true, false)]
+	[DataRow(true, true, false)]
+	[DataRow(false, false, true)]
+	[DataRow(true, false, true)]
+	[DataRow(false, true, true)]
+	[DataRow(true, true, true)]
+	public async Task FillDuringDiagramCancellationIsCountedOnce(bool replace, bool partialFill, bool fromTrade)
+	{
+		var trigger = new SourceDiagramElement();
+		var orderSource = new SourceDiagramElement(DiagramSocketType.Order);
+		var price = new SourceDiagramElement(DiagramSocketType.Unit);
+		var result = new RecordingDiagramElement();
+		var run = await StartOrderGraphAsync(Sides.Buy, false, _ => { }, (graph, _) =>
+		{
+			var node = replace
+				? graph.Add(new OrderReplaceDiagramElement { OnlineOnly = false })
+				: graph.Add(new OrderMassCancelDiagramElement { OnlineOnly = false });
+			graph.Link(graph.Add(trigger), SocketId(StaticSocketIds.Output), node, SocketId(StaticSocketIds.Trigger));
+			if (replace)
+			{
+				graph.Link(graph.Add(orderSource), SocketId(StaticSocketIds.Output), node, SocketId(StaticSocketIds.Order));
+				graph.Link(graph.Add(price), SocketId(StaticSocketIds.Output), node, SocketId(StaticSocketIds.Price));
+			}
+			graph.Link(node, SocketId(replace ? StaticSocketIds.OrderFail : StaticSocketIds.Output), graph.Add(result), SocketId(StaticSocketIds.Input));
+		});
+
+		var old = Fire(run, 2m, 300m);
+		var connector = Mock.Get(run.Strategy.Connector);
+		var volume = partialFill ? 1m : 2m;
+		MyTrade Trade(long id, decimal quantity) => new()
+		{
+			Order = old,
+			Trade = new ExecutionMessage
+			{
+				DataTypeEx = DataType.Ticks, SecurityId = old.Security.ToSecurityId(),
+				TradeId = id, TradePrice = 300m, TradeVolume = quantity, ServerTime = _time,
+			},
+		};
+
+		void FillAndReject(Order rejected)
+		{
+			var fill = Trade(2, fromTrade ? volume - 0.5m : volume);
+			run.Strategy.OnTradeReceived(run.Orders, fill);
+			var fail = new OrderFail { Order = rejected, ServerTime = _time, Error = new InvalidOperationException("Already matched") };
+			if (replace)
+			{
+				connector.Raise(c => c.OrderRegisterFailReceived += null, run.Orders, fail);
+				connector.Raise(c => c.OrderRegisterFailed += null, fail);
+			}
+			else
+			{
+				connector.Raise(c => c.OrderCancelFailReceived += null, run.Orders, fail);
+				connector.Raise(c => c.OrderCancelFailed += null, fail);
+			}
+			run.Strategy.OnTradeReceived(run.Orders, fill);
+		}
+
+		connector.Setup(c => c.CancelOrder(old)).Callback(() => FillAndReject(old));
+		connector.Setup(c => c.ReRegisterOrder(old, It.IsAny<Order>())).Callback<Order, Order>((_, next) =>
+		{
+			next.TransactionId = run.Strategy.Connector.TransactionIdGenerator.GetNextId();
+			FillAndReject(next);
+		});
+
+		void Request()
+		{
+			if (replace)
+			{
+				orderSource.Emit(_time, old);
+				price.Emit(_time, 301m);
+			}
+			trigger.Emit(_time, true);
+		}
+
+		if (fromTrade)
+		{
+			Activate(run, old);
+			run.Strategy.OwnTradeReceived += (_, trade) =>
+			{
+				if (trade.Trade.Id == 1)
+					Request();
+			};
+			run.Strategy.OnTradeReceived(run.Orders, Trade(1, 0.5m));
+		}
+		else
+		{
+			run.Strategy.OrderReceived += (_, order) =>
+			{
+				if (order == old && order.State == OrderStates.Active)
+					Request();
+			};
+			Activate(run, old);
+		}
+
+		AreEqual(partialFill ? OrderStates.Active : OrderStates.Done, old.State);
+		AreEqual(2m - volume, old.Balance);
+		AreEqual(volume, run.Strategy.Position);
+		AreEqual(fromTrade ? 2 : 1, run.Strategy.MyTrades.Count());
+		IsTrue(run.Strategy.MyTrades.All(t => t.Order == old));
+		AreEqual(partialFill ? 1 : 0, run.Strategy.Orders.Count(o => o.State == OrderStates.Active));
+		if (replace)
+			AreNotSame(old, result.Received.Single().GetValue<OrderFail>().Order);
+		else
+			IsFalse((bool)result.Received.Single().Value);
+	}
+
+	[TestMethod]
 	[DataRow(false)]
 	[DataRow(true)]
 	public async Task ReplacementOutputsFollowOnlyTheNewOrderAndKeepTheirDeclaredTypes(bool reject)

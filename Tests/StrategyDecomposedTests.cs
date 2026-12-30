@@ -458,6 +458,7 @@ public class StrategyDecomposedTests : BaseTestClass
 
 		host.SentMessages.Clear();
 		await engine.RequestStopAsync(default);
+		await engine.RequestStopAsync(default);
 
 		host.SentMessages.Count.AreEqual(2);
 		var msg = host.SentMessages[0] as StrategyEngine.StrategyStateMessage;
@@ -1578,6 +1579,7 @@ public class StrategyDecomposedTests : BaseTestClass
 		public List<(SecurityId SecId, decimal Price)> PriceUpdates { get; } = [];
 		public List<Order> RegisteredOrders { get; } = [];
 		public List<Order> ChangedOrders { get; } = [];
+		public List<Order> ReceivedOrders { get; } = [];
 		public List<MyTrade> ReceivedTrades { get; } = [];
 		public List<Position> NewPositions { get; } = [];
 		public List<Position> ChangedPositions { get; } = [];
@@ -1621,6 +1623,9 @@ public class StrategyDecomposedTests : BaseTestClass
 		{
 			ChangedOrders.Add(order);
 		}
+
+		protected override void OnOrderReceived(Order order)
+			=> ReceivedOrders.Add(order);
 
 		protected override void OnOwnTradeReceived(MyTrade trade)
 		{
@@ -2589,6 +2594,8 @@ public class StrategyDecomposedTests : BaseTestClass
 		using var strategy = new Strategy { Connector = connector.Object, Security = security, Portfolio = portfolio };
 		var subscription = strategy.OrderLookup;
 		strategy.Subscriptions.Subscribe(subscription);
+		var received = new List<Order>();
+		strategy.OrderReceived += (_, order) => received.Add(order);
 
 		var order = CreateNewFeatureOrder(null, security, portfolio, Sides.Sell, 100m, 10m, txId: 1);
 		order.Balance = order.Volume;
@@ -2614,6 +2621,120 @@ public class StrategyDecomposedTests : BaseTestClass
 		IsFalse(strategy.Trades.MyTrades.Any());
 		IsNull(strategy.Trades.Commission);
 		AreEqual(7m, order.Balance);
+		AreEqual(0, received.Count);
+	}
+
+	[TestMethod]
+	public void SharedConnectorOnlyTriggersTheOwnersOrderHookAndRule()
+	{
+		var connector = CreateMockConnector();
+		using var owner = new BuyOnSignalStrategy { Connector = connector.Object };
+		using var other = new BuyOnSignalStrategy { Connector = connector.Object };
+		owner.Subscriptions.Subscribe(owner.OrderLookup);
+		other.Subscriptions.Subscribe(other.OrderLookup);
+		var triggered = new List<Strategy>();
+		owner.WhenOrderReceived().Do(_ => triggered.Add(owner)).Apply(owner);
+		other.WhenOrderReceived().Do(_ => triggered.Add(other)).Apply(other);
+
+		var order = CreateNewFeatureOrder(owner, CreateSecurity(), CreatePortfolio(), Sides.Buy, 100m, 1m, 1);
+		connector.Raise(c => c.OrderReceived += null, other.OrderLookup, order);
+		connector.Raise(c => c.OrderReceived += null, owner.OrderLookup, order);
+
+		AreSame(order, owner.ReceivedOrders.Single());
+		AreEqual(0, other.ReceivedOrders.Count);
+		AreSame(owner, triggered.Single());
+	}
+
+	[TestMethod]
+	public void SharedConnectorOnlyReportsFailuresToTheOrderOwner()
+	{
+		var connector = CreateMockConnector();
+		using var owner = new Strategy { Connector = connector.Object };
+		using var other = new Strategy { Connector = connector.Object };
+		var failure = new OrderFail
+		{
+			Order = CreateNewFeatureOrder(owner, CreateSecurity(), CreatePortfolio(), Sides.Sell, 100m, 1m, 1),
+			Error = new InvalidOperationException("Rejected"),
+		};
+
+		foreach (var strategy in new[] { owner, other })
+		{
+			var subscription = strategy.OrderLookup;
+			strategy.Subscriptions.Subscribe(subscription);
+			var reports = new List<OrderFail>();
+			strategy.OrderRegisterFailReceived += (_, fail) => reports.Add(fail);
+			strategy.OrderEditFailReceived += (_, fail) => reports.Add(fail);
+			strategy.OrderCancelFailReceived += (_, fail) => reports.Add(fail);
+
+			connector.Raise(c => c.OrderRegisterFailReceived += null, subscription, failure);
+			connector.Raise(c => c.OrderEditFailReceived += null, subscription, failure);
+			connector.Raise(c => c.OrderCancelFailReceived += null, subscription, failure);
+
+			AreEqual(strategy == owner ? 3 : 0, reports.Count);
+			IsTrue(reports.All(f => f == failure));
+		}
+	}
+
+	[TestMethod]
+	public void SharedConnectorFiltersTransactionNotificationsButKeepsMarketData()
+	{
+		var connector = CreateMockConnector();
+		using var strategy = new Strategy { Connector = connector.Object };
+		using var other = new Strategy { Connector = connector.Object };
+		var security = CreateSecurity();
+		var portfolio = CreatePortfolio();
+		var orders = strategy.OrderLookup;
+		var ticks = new Subscription(DataType.Ticks, security);
+		strategy.Subscriptions.Subscribe(orders);
+		strategy.Subscriptions.Subscribe(ticks);
+
+		var notifications = new List<object>();
+		strategy.SubscriptionReceived += (_, item) => notifications.Add(item);
+
+		var own = CreateNewFeatureOrder(strategy, security, portfolio, Sides.Buy, 100m, 1m, 1);
+		var foreign = CreateNewFeatureOrder(other, security, portfolio, Sides.Buy, 100m, 1m, 2);
+		var trade = CreateNewFeatureTrade(own, 1, 100m, 1m);
+		var failure = new OrderFail { Order = own };
+		var tick = trade.Trade;
+
+		connector.Raise(c => c.OrderReceived += null, orders, own);
+		connector.Raise(c => c.SubscriptionReceived += null, orders, own);
+		connector.Raise(c => c.SubscriptionReceived += null, orders, foreign);
+		connector.Raise(c => c.SubscriptionReceived += null, orders, trade);
+		connector.Raise(c => c.SubscriptionReceived += null, orders, CreateNewFeatureTrade(foreign, 2, 100m, 1m));
+		connector.Raise(c => c.SubscriptionReceived += null, orders, new OrderFail { Order = foreign });
+		connector.Raise(c => c.SubscriptionReceived += null, orders, failure);
+		connector.Raise(c => c.SubscriptionReceived += null, ticks, tick);
+
+		CollectionAssert.AreEqual(new object[] { own, trade, failure, tick }, notifications);
+	}
+
+	[TestMethod]
+	public void SharedConnectorIgnoresPositionsTaggedForAnotherStrategy()
+	{
+		var connector = CreateMockConnector();
+		using var strategy = new BuyOnSignalStrategy { Connector = connector.Object };
+		using var other = new Strategy { Connector = connector.Object };
+		var security = CreateSecurity();
+		var portfolio = CreatePortfolio();
+		var subscription = strategy.PortfolioLookup;
+		strategy.Subscriptions.Subscribe(subscription);
+		var notifications = new List<object>();
+		strategy.SubscriptionReceived += (_, item) => notifications.Add(item);
+
+		Position Publish(Strategy owner)
+		{
+			var position = new Position { Security = security, Portfolio = portfolio, StrategyId = owner.Id.To<string>(), CurrentValue = 10m };
+			connector.Raise(c => c.PositionReceived += null, subscription, position);
+			connector.Raise(c => c.SubscriptionReceived += null, subscription, position);
+			return position;
+		}
+
+		Publish(other);
+		var own = Publish(strategy);
+		AreSame(own, strategy.NewPositions.Single());
+		AreEqual(0, strategy.ChangedPositions.Count);
+		AreSame(own, notifications.Single());
 	}
 
 	[TestMethod]
@@ -2629,6 +2750,10 @@ public class StrategyDecomposedTests : BaseTestClass
 		await MarkStartedAsync(otherStrategy, CancellationToken);
 		var subscription = strategy.OrderLookup;
 		var otherSubscription = otherStrategy.OrderLookup;
+		var received = new List<long>();
+		var otherReceived = new List<long>();
+		strategy.OrderReceived += (_, order) => received.Add(order.TransactionId);
+		otherStrategy.OrderReceived += (_, order) => otherReceived.Add(order.TransactionId);
 
 		void PublishOrder(Order order)
 		{
@@ -2702,6 +2827,17 @@ public class StrategyDecomposedTests : BaseTestClass
 		AreEqual(25m, strategy.PnLManager.RealizedPnL);
 		AreEqual(-2m, otherStrategy.Position);
 		AreEqual(0m, otherStrategy.PnLManager.RealizedPnL);
+		CollectionAssert.AreEqual(new long[] { 1, 2, 1, 4, 5 }, received);
+		CollectionAssert.AreEqual(new long[] { 3 }, otherReceived);
+
+		// Neither explicit commands nor a batch may touch the other strategy's order.
+		ThrowsExactly<ArgumentException>(() => strategy.CancelOrder(otherOrder));
+		ThrowsExactly<ArgumentException>(() => strategy.EditOrder(otherOrder, new Order()));
+		ThrowsExactly<ArgumentException>(() => strategy.ReRegisterOrder(otherOrder, new Order()));
+		strategy.CancelActiveOrders();
+		connector.Verify(c => c.CancelOrder(firstOrder), Times.Once);
+		connector.Verify(c => c.CancelOrder(secondOrder), Times.Once);
+		connector.Verify(c => c.CancelOrder(otherOrder), Times.Never);
 	}
 
 	[TestMethod]

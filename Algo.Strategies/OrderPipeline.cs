@@ -20,7 +20,7 @@ public class OrderPipeline(IStatisticManager stats) : IEnumerable<Order>
 	{
 		public bool IsCanceled { get; set; }
 		public Action<DateTime, Exception> CancelReply { get; set; }
-		public decimal ReceivedVolume { get; set; }
+		public decimal? ReceivedVolume { get; set; } = 0m;
 		public OrderStates PrevState { get; set; } = OrderStates.None;
 	}
 
@@ -203,8 +203,25 @@ public class OrderPipeline(IStatisticManager stats) : IEnumerable<Order>
 		reply?.Invoke(time, error);
 	}
 
+	internal void BeginStop(bool waitAllTrades)
+	{
+		using (_ordersInfo.EnterScope())
+		{
+			foreach (var (order, info) in _ordersInfo)
+			{
+				info.ReceivedVolume = order.State switch
+				{
+					// The order balance can reflect fills that have not yet arrived on the trade stream.
+					OrderStates.Active when !waitAllTrades => order.GetMatchedVolume(),
+					OrderStates.Active or OrderStates.Pending => info.ReceivedVolume,
+					_ => null,
+				};
+			}
+		}
+	}
+
 	/// <summary>
-	/// Track received volume for WaitAllTrades logic.
+	/// Account for a distinct fill received for the tracked order.
 	/// </summary>
 	public void AddReceivedVolume(Order order, decimal volume)
 	{
@@ -219,6 +236,19 @@ public class OrderPipeline(IStatisticManager stats) : IEnumerable<Order>
 	/// Get all tracked orders.
 	/// </summary>
 	public IEnumerable<Order> Orders => _ordersInfo.CachedKeys;
+
+	internal bool HasPendingCancellations()
+	{
+		using (_ordersInfo.EnterScope())
+			return _ordersInfo.Any(pair => pair.Key.State switch
+			{
+				OrderStates.Pending => true,
+				OrderStates.Active => pair.Value.IsCanceled,
+				// The order report can precede its trades, even in a single execution message.
+				OrderStates.Done => pair.Value.ReceivedVolume is decimal received && received < pair.Key.GetMatchedVolume(),
+				_ => false,
+			});
+	}
 
 	/// <summary>
 	/// Remove old completed orders.

@@ -1424,15 +1424,22 @@ partial class Connector
 				switch (operation)
 				{
 					case OrderOperations.Register:
-					{
-						RaiseOrderRegisterFailed(message.OriginalTransactionId, fail);
-						RaiseReceived(fail, message, OrderRegisterFailReceived);
-						break;
-					}
 					case OrderOperations.Cancel:
 					{
-						RaiseOrderCancelFailed(message.OriginalTransactionId, fail);
-						RaiseReceived(fail, message, OrderCancelFailReceived);
+						// The legacy callback can finish a stopping strategy and remove its order subscription.
+						// It must still release the pending request if a subscription handler throws.
+						var registering = operation == OrderOperations.Register;
+						try
+						{
+							RaiseReceived(fail, message, registering ? OrderRegisterFailReceived : OrderCancelFailReceived);
+						}
+						finally
+						{
+							if (registering)
+								RaiseOrderRegisterFailed(message.OriginalTransactionId, fail);
+							else
+								RaiseOrderCancelFailed(message.OriginalTransactionId, fail);
+						}
 						break;
 					}
 					case OrderOperations.Edit:

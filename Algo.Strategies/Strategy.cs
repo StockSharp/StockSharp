@@ -98,8 +98,6 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 		Subscriptions.SubscriptionRequested += s => _connector?.Subscribe(s);
 		Subscriptions.UnsubscriptionRequested += s => _connector?.UnSubscribe(s);
 
-		// Gate the final Stopping -> Stopped transition: defer it only while WaitRulesOnStop is set
-		// and rules are outstanding.
 		Engine.CanFinalStop = CanFinalStop;
 
 		Engine.CurrentPriceUpdated += (secId, price, serverTime, localTime) =>
@@ -719,7 +717,7 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 	public event Action<Subscription, MyTrade> OwnTradeReceived;
 
 	/// <summary>
-	/// Order value received.
+	/// An order belonging to this strategy was received or updated.
 	/// </summary>
 	public event Action<Subscription, Order> OrderReceived;
 
@@ -907,8 +905,18 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 		if (order is null)
 			throw new ArgumentNullException(nameof(order));
 
-		OrderCanceling?.Invoke(order);
-		_connector.CancelOrder(order);
+		try
+		{
+			OrderCanceling?.Invoke(order);
+			_connector.CancelOrder(order);
+		}
+		catch (Exception error) when (ProcessState == ProcessStates.Stopping)
+		{
+			// A synchronous rejection has no later connector reply to release the stop.
+			var fail = new OrderFail { Order = order, Error = error, ServerTime = CurrentTime, TransactionId = order.TransactionId };
+			OnOrderCancelFailReceived(OrderLookup, fail);
+			OnConnectorOrderCancelFailed(fail);
+		}
 	}
 
 	/// <summary>
@@ -1433,12 +1441,16 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 
 		if (state == ProcessStates.Stopping)
 		{
+			if (CancelOrdersWhenStopping)
+				OrderProcessor.BeginStop(WaitAllTrades);
+
 			if (UnsubscribeOnStop)
 				Subscriptions.UnSubscribeAll(globalAndLocal: false);
 
-			Subscriptions.UnSubscribeAll(globalAndLocal: true);
 			IsOnline = false;
 		}
+		else if (state == ProcessStates.Stopped)
+			Subscriptions.UnSubscribeAll(globalAndLocal: true);
 
 		await OnStateChangedAsync(state, cancellationToken).NoWait();
 
@@ -1744,6 +1756,28 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 
 	private string EnsureGetId() => _idStr ??= Id.To<string>();
 
+	private bool IsOwnOrder(Order order)
+		=> order is not null && (OrderProcessor.IsTracked(order) || CanAttach(order));
+
+	// A connector can deliver the same transaction on several strategies' subscriptions.
+	// Apply the same ownership checks to typed events and SubscriptionReceived.
+	private bool CanProcessNotification(Subscription subscription, object value)
+	{
+		if (!Subscriptions.CanProcess(subscription))
+			return false;
+
+		return value switch
+		{
+			Order order => IsOwnOrder(order),
+			OrderFail fail => IsOwnOrder(fail.Order),
+			MyTrade trade => trade.Order is { } order && OrderProcessor.IsTracked(order)
+				&& (order.StrategyId.IsEmpty() || order.StrategyId.EqualsIgnoreCase(EnsureGetId())),
+			// Account-level positions can arrive without a strategy identifier.
+			Position position => position.StrategyId.IsEmpty() || position.StrategyId.EqualsIgnoreCase(EnsureGetId()),
+			_ => true,
+		};
+	}
+
 	/// <summary>
 	/// Check if can trade with order information.
 	/// </summary>
@@ -1935,7 +1969,7 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 	{
 		var txId = order.TransactionId;
 
-		if (txId <= 0)
+		if (txId <= 0 || order.State.IsFinal())
 			return false;
 
 		if (_ordersAdjustedByTrade.Contains(txId))
@@ -2106,6 +2140,7 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 
 	private void SubscribeConnector()
 	{
+		_connector.Disconnected += TryFinishStop;
 		_connector.OrderReceived += OnConnectorOrderReceived;
 		_connector.OwnTradeReceived += OnTradeReceived;
 		_connector.PositionReceived += OnPositionReceived;
@@ -2139,6 +2174,7 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 
 	private void UnsubscribeConnector()
 	{
+		_connector.Disconnected -= TryFinishStop;
 		_connector.OrderReceived -= OnConnectorOrderReceived;
 		_connector.OwnTradeReceived -= OnTradeReceived;
 		_connector.PositionReceived -= OnPositionReceived;
@@ -2193,7 +2229,16 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 			order.ServerTime = fail.ServerTime;
 
 		order.ApplyNewState(OrderStates.Failed, this);
+		if (ProcessState == ProcessStates.Stopping)
+			LastError = fail.Error;
 		OnOrderRegisterFailed(fail);
+		TryFinishStop();
+	}
+
+	private void TryFinishStop()
+	{
+		if (ProcessState == ProcessStates.Stopping)
+			Engine.TryFinalStopAsync(default).NoWait();
 	}
 
 	private void OnConnectorOrderCancelFailed(OrderFail fail)
@@ -2204,15 +2249,18 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 		if (order.TransactionId == 0)
 			order.TransactionId = fail.TransactionId;
 
-		if (!OrderProcessor.IsTracked(order) && !CanAttach(order))
+		if (!IsOwnOrder(order))
 			return;
 
 		ErrorState = LogLevels.Error;
+		if (ProcessState == ProcessStates.Stopping)
+			LastError = fail.Error;
 #pragma warning disable CS0618 // the OrderCancelFailed event is obsolete but still part of the strategy surface.
 		OrderCancelFailed?.Invoke(fail);
 #pragma warning restore CS0618
 		StatisticManager.AddFailedOrderCancel(fail);
 		OrderProcessor.CompleteCancellation(order, fail.ServerTime, fail.Error ?? new InvalidOperationException(LocalizedStrings.ErrorCancelling));
+		TryFinishStop();
 	}
 
 	private void OnConnectorOrderEdited(long transactionId, Order order)
@@ -2244,21 +2292,16 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 	/// </summary>
 	public void OnConnectorOrderReceived(Subscription sub, Order order)
 	{
-		if (!Subscriptions.CanProcess(sub))
+		if (!CanProcessNotification(sub, order))
 			return;
 
-		var isOwnOrder = OrderProcessor.IsTracked(order) || CanAttach(order);
-
-		if (isOwnOrder)
-		{
-			EnsureActiveOrderBalance(order);
-			OrderProcessor.TryAttach(order);
-			OrderProcessor.ProcessOrder(order, isChanging: true);
-		}
+		EnsureActiveOrderBalance(order);
+		OrderProcessor.TryAttach(order);
+		OrderProcessor.ProcessOrder(order, isChanging: true);
 
 		OrderReceived?.Invoke(sub, order);
 
-		if (isOwnOrder && order.Volume > 0)
+		if (order.Volume > 0)
 		{
 			EnsureActiveOrderBalance(order);
 			var res = _posManager.ProcessOrder(order);
@@ -2270,6 +2313,9 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 		// The user hook fires only for updates arriving on the order-lookup subscription.
 		if (sub == OrderLookup)
 			OnOrderReceived(order);
+
+		if (order.State.IsFinal())
+			TryFinishStop();
 	}
 
 	/// <summary>
@@ -2277,23 +2323,19 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 	/// </summary>
 	public void OnTradeReceived(Subscription sub, MyTrade trade)
 	{
-		if (!Subscriptions.CanProcess(sub))
-			return;
-
-		var order = trade.Order;
-
-		if (!order.StrategyId.IsEmpty() && !order.StrategyId.EqualsIgnoreCase(EnsureGetId()))
-			return;
-
-		if (!OrderProcessor.IsTracked(order))
+		if (!CanProcessNotification(sub, trade))
 			return;
 
 		if (!Trades.TryAdd(trade, _beforeTradeProcessing))
 			return;
 
+		OrderProcessor.AddReceivedVolume(trade.Order, trade.Trade.Volume);
+
 		OwnTradeReceived?.Invoke(sub, trade);
 
 		ProcessRisk(trade.ToMessage());
+		if (trade.Order.State.IsFinal())
+			TryFinishStop();
 	}
 
 	/// <summary>
@@ -2301,7 +2343,7 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 	/// </summary>
 	public void OnPositionReceived(Subscription sub, Position pos)
 	{
-		if (!Subscriptions.CanProcess(sub))
+		if (!CanProcessNotification(sub, pos))
 			return;
 
 		Positions.Process(pos);
@@ -2355,10 +2397,13 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 
 	private void OnSubscriptionReceived(Subscription subscription, object value)
 	{
+		if (SubscriptionReceived is null)
+			return;
+
 		if (value is Order { State: OrderStates.Done, Balance: 0, Volume: <= 0 } && subscription.DataType == DataType.Transactions)
 			return;
 
-		if (Subscriptions.CanProcess(subscription))
+		if (CanProcessNotification(subscription, value))
 			SubscriptionReceived?.Invoke(subscription, value);
 	}
 
@@ -2446,7 +2491,7 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 	/// </summary>
 	public void OnOrderRegisterFailReceived(Subscription sub, OrderFail fail)
 	{
-		if (Subscriptions.CanProcess(sub))
+		if (CanProcessNotification(sub, fail))
 			OrderRegisterFailReceived?.Invoke(sub, fail);
 	}
 
@@ -2455,7 +2500,7 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 	/// </summary>
 	public void OnOrderCancelFailReceived(Subscription sub, OrderFail fail)
 	{
-		if (Subscriptions.CanProcess(sub))
+		if (CanProcessNotification(sub, fail))
 			OrderCancelFailReceived?.Invoke(sub, fail);
 	}
 
@@ -2464,7 +2509,7 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 	/// </summary>
 	public void OnOrderEditFailReceived(Subscription sub, OrderFail fail)
 	{
-		if (Subscriptions.CanProcess(sub))
+		if (CanProcessNotification(sub, fail))
 			OrderEditFailReceived?.Invoke(sub, fail);
 	}
 

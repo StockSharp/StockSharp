@@ -135,11 +135,16 @@ partial class Strategy : IMarketRuleContainer, IScheduledTask, IReportSource, IC
 	}
 
 	/// <summary>
-	/// Final-stop gate: deny the Stopping -&gt; Stopped transition only while <see cref="WaitRulesOnStop"/>
-	/// is set and there are outstanding rules to drain.
+	/// Keep transaction subscriptions alive until the cancellation sweep and its replies finish.
 	/// </summary>
 	private bool CanFinalStop()
-		=> !(WaitRulesOnStop && GetRules().Length > 0);
+	{
+		if (WaitRulesOnStop && GetRules().Length > 0)
+			return false;
+
+		return !CancelOrdersWhenStopping || _connector?.ConnectionState != ConnectionStates.Connected
+			|| (ProcessState == ProcessStates.Stopping && !OrderProcessor.HasPendingCancellations());
+	}
 
 	#endregion
 
