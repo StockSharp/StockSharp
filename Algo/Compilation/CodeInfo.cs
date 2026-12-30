@@ -1,5 +1,7 @@
 namespace StockSharp.Algo.Compilation;
 
+using System.Runtime.Loader;
+
 using Ecng.Compilation;
 using Ecng.Reflection;
 
@@ -315,12 +317,30 @@ public class CodeInfo : NotifiableObject, IAsyncPersistable, IDisposable
 		{
 			try
 			{
-				var type = asm.GetExportedTypes().TryFindType(isTypeCompatible, typeName);
+				var exports = asm.GetExportedTypes();
+				bool matchesName(Type t) => typeName.IsEmpty() || t.Name.EqualsIgnoreCase(typeName);
+				var type = !typeName.IsEmpty() && isTypeCompatible is not null
+					? exports.FirstOrDefault(t => matchesName(t) && isTypeCompatible(t))
+					: exports.TryFindType(isTypeCompatible, typeName);
 
-				if (type is null || (!typeName.IsEmpty() && isTypeCompatible?.Invoke(type) == false))
-					throw new TypeLoadException(typeName.IsEmpty()
+				if (type is null)
+				{
+					var message = typeName.IsEmpty()
 						? LocalizedStrings.TypeNotFoundInAssembly
-						: LocalizedStrings.ElementWithTypeNotFound.Put(typeName));
+						: LocalizedStrings.ElementWithTypeNotFound.Put(typeName);
+
+					if (asmBody is not null)
+					{
+						// Only matching candidates were tested. Never call a user predicate again to report a failure.
+						string describe(Type t) => $"{t.FullName} ({nameof(Type.BaseType)}={t.BaseType?.AssemblyQualifiedName}, " +
+							$"{nameof(AssemblyLoadContext)}={AssemblyLoadContext.GetLoadContext(t.Assembly)}, " +
+							$"{nameof(isTypeCompatible)}={(matchesName(t) ? bool.FalseString : "?")})";
+						message += $" {asm.FullName}, {nameof(AssemblyLoadContext)}={AssemblyLoadContext.GetLoadContext(asm)}, " +
+							$"{nameof(asm.GetExportedTypes)}=[{string.Join(", ", exports.Select(describe))}]";
+					}
+
+					throw new TypeLoadException(message);
+				}
 
 				ObjectType = type;
 				IsCompilable = true;
