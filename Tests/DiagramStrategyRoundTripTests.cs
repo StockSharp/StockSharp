@@ -4425,6 +4425,30 @@ public partial class DiagramStrategyRoundTripTests : BaseTestClass
 			.AssertEqual(1, "the link died with the socket it landed on, so the source's output is free again and must be published");
 	}
 
+	[TestMethod]
+	public async Task NestedCloneOwnsItsIndicatorAndConnections()
+	{
+		var outer = new Graph();
+		var inner = (CompositionDiagramElement)await BuildThresholdComposition().CloneAsync(CancellationToken);
+		outer.Add(inner);
+		using var type = new IndicatorType(typeof(SimpleMovingAverage));
+		var node = new IndicatorDiagramElement();
+		node.ApplyIndicatorSettings(type, new SimpleMovingAverage { Length = 7 });
+		outer.Add(node);
+		using var copy = (DiagramStrategy)await outer.Strategy.CloneAsync(CancellationToken);
+		var copied = copy.Composition.Elements.OfType<CompositionDiagramElement>().Single();
+		var indicator = (SimpleMovingAverage)copy.Composition.Elements.OfType<IndicatorDiagramElement>().Single().Indicator;
+		AreEqual(7, indicator.Length);
+		indicator.Length = 12;
+		AreEqual(7, ((SimpleMovingAverage)node.Indicator).Length);
+
+		var expected = await RunThreshold(inner, 10, 5, CancellationToken);
+		var actual = await RunThreshold(copied, 10, 5, CancellationToken);
+		AreEqual(expected.Single().GetValue<bool>(), actual.Single().GetValue<bool>());
+		copied.Elements.OfType<ComparisonDiagramElement>().Single().Operator = ComparisonOperator.Less;
+		AreEqual(ComparisonOperator.Greater, inner.Elements.OfType<ComparisonDiagramElement>().Single().Operator);
+	}
+
 	/// <summary>
 	/// A clone is a second graph, not a second name for the first. Both must run, and editing one must
 	/// leave the other answering exactly what it answered before.

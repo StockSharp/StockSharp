@@ -291,11 +291,17 @@ partial class Strategy
 		set => _historySize.Value = value;
 	}
 
+	private StrategyParam<bool> _keepStatistics;
+
 	/// <summary>
 	/// Keep trading statistics (orders, trades, profit etc.) after restart.
 	/// </summary>
 	[Browsable(false)]
-	public bool KeepStatistics { get; set; }
+	public bool KeepStatistics
+	{
+		get => _keepStatistics.Value;
+		set => _keepStatistics.Value = value;
+	}
 
 	/// <summary>
 	/// The risk rules.
@@ -346,6 +352,15 @@ partial class Strategy
 		_indicatorSource = Param<Level1Fields?>(nameof(IndicatorSource)).SetDisplay(LocalizedStrings.IndicatorSource, LocalizedStrings.IndicatorSourceDesc, LocalizedStrings.General).SetCanOptimize(false);
 		_historySize = Param<TimeSpan?>(nameof(HistorySize)).SetNullOrNotNegative().SetDisplay(LocalizedStrings.DaysHistory, LocalizedStrings.DaysHistoryDesc, LocalizedStrings.General).SetBasic(false).SetCanOptimize(false);
 		_workingTime = Param(nameof(WorkingTime), new WorkingTime()).SetRequired().SetDisplay(LocalizedStrings.WorkingTime, LocalizedStrings.WorkingHours, LocalizedStrings.General).SetBasic(false);
+		_keepStatistics = Param(nameof(KeepStatistics), false).SetCanOptimize(false).SetHidden();
+
+		StrategyParam<T> Bind<T>(string id, Func<T> read, Action<T> write)
+			=> Param(new StrategyParam<T>(id, read, write)).SetNotNegative().SetCanOptimize(false).SetHidden();
+
+		_unrealizedPnLInterval = Bind(nameof(UnrealizedPnLInterval), () => Engine.UnrealizedPnLInterval, value => Engine.UnrealizedPnLInterval = value);
+		_maxOrdersBeforeAggregation = Bind(nameof(MaxOrdersBeforeAggregation), () => _reportSource.MaxOrdersBeforeAggregation, value => _reportSource.MaxOrdersBeforeAggregation = value);
+		_maxTradesBeforeAggregation = Bind(nameof(MaxTradesBeforeAggregation), () => _reportSource.MaxTradesBeforeAggregation, value => _reportSource.MaxTradesBeforeAggregation = value);
+		_aggregationInterval = Bind(nameof(AggregationInterval), () => _reportSource.AggregationInterval, value => _reportSource.AggregationInterval = value);
 
 		_systemParams =
 		[
@@ -358,6 +373,11 @@ partial class Strategy
 			_unsubscribeOnStop,
 			_workingTime,
 			_historySize,
+			_keepStatistics,
+			_unrealizedPnLInterval,
+			_maxOrdersBeforeAggregation,
+			_maxTradesBeforeAggregation,
+			_aggregationInterval,
 		];
 	}
 }

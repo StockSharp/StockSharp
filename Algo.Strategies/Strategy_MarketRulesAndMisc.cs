@@ -174,7 +174,7 @@ partial class Strategy : IMarketRuleContainer, IScheduledTask, IReportSource, IC
 
 	#region Misc
 
-	private TimeSpan _unrealizedPnLInterval = TimeSpan.FromMinutes(1);
+	private StrategyParam<TimeSpan> _unrealizedPnLInterval;
 
 	/// <summary>
 	/// The interval for unrealized profit recalculation. The default value is 1 minute.
@@ -182,17 +182,8 @@ partial class Strategy : IMarketRuleContainer, IScheduledTask, IReportSource, IC
 	[Browsable(false)]
 	public TimeSpan UnrealizedPnLInterval
 	{
-		get => _unrealizedPnLInterval;
-		set
-		{
-			if (value < TimeSpan.Zero)
-				throw new ArgumentOutOfRangeException(nameof(value), value, LocalizedStrings.InvalidValue);
-
-			_unrealizedPnLInterval = value;
-
-			// Keep the engine-driven PnL refresh cadence in sync with the public API.
-			Engine.UnrealizedPnLInterval = value;
-		}
+		get => _unrealizedPnLInterval.Value;
+		set => _unrealizedPnLInterval.Value = value;
 	}
 
 	/// <summary>
@@ -304,6 +295,9 @@ partial class Strategy : IMarketRuleContainer, IScheduledTask, IReportSource, IC
 	#region IReportSource
 
 	private readonly ReportSource _reportSource = new();
+	private StrategyParam<int> _maxOrdersBeforeAggregation;
+	private StrategyParam<int> _maxTradesBeforeAggregation;
+	private StrategyParam<TimeSpan> _aggregationInterval;
 
 	/// <summary>
 	/// Report data source with aggregation support.
@@ -318,8 +312,8 @@ partial class Strategy : IMarketRuleContainer, IScheduledTask, IReportSource, IC
 	[Browsable(false)]
 	public int MaxOrdersBeforeAggregation
 	{
-		get => _reportSource.MaxOrdersBeforeAggregation;
-		set => _reportSource.MaxOrdersBeforeAggregation = value;
+		get => _maxOrdersBeforeAggregation.Value;
+		set => _maxOrdersBeforeAggregation.Value = value;
 	}
 
 	/// <summary>
@@ -329,8 +323,8 @@ partial class Strategy : IMarketRuleContainer, IScheduledTask, IReportSource, IC
 	[Browsable(false)]
 	public int MaxTradesBeforeAggregation
 	{
-		get => _reportSource.MaxTradesBeforeAggregation;
-		set => _reportSource.MaxTradesBeforeAggregation = value;
+		get => _maxTradesBeforeAggregation.Value;
+		set => _maxTradesBeforeAggregation.Value = value;
 	}
 
 	/// <summary>
@@ -340,8 +334,8 @@ partial class Strategy : IMarketRuleContainer, IScheduledTask, IReportSource, IC
 	[Browsable(false)]
 	public TimeSpan AggregationInterval
 	{
-		get => _reportSource.AggregationInterval;
-		set => _reportSource.AggregationInterval = value;
+		get => _aggregationInterval.Value;
+		set => _aggregationInterval.Value = value;
 	}
 
 	/// <inheritdoc />

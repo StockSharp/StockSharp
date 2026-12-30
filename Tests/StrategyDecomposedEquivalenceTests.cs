@@ -2305,6 +2305,9 @@ public class StrategyDecomposedEquivalenceTests : BaseTestClass
 		strategy.TradingMode = StrategyTradingModes.LongOnly;
 		strategy.UnrealizedPnLInterval = TimeSpan.FromSeconds(42);
 		strategy.MaxOrdersBeforeAggregation = 123;
+		strategy.MaxTradesBeforeAggregation = 456;
+		strategy.AggregationInterval = TimeSpan.FromMinutes(15);
+		strategy.KeepStatistics = true;
 		strategy.IndicatorSource = Level1Fields.SpreadMiddle;
 		strategy.RiskFreeRate = 3.5m;
 		strategy.OrdersKeepTime = TimeSpan.FromHours(6);
@@ -2353,6 +2356,11 @@ public class StrategyDecomposedEquivalenceTests : BaseTestClass
 			(nameof(Strategy.Volume), 7m.ToString()),
 			(nameof(Strategy.CommentMode), StrategyCommentModes.Id.ToString()),
 			(nameof(Strategy.TradingMode), StrategyTradingModes.LongOnly.ToString()),
+			(nameof(Strategy.UnrealizedPnLInterval), TimeSpan.FromSeconds(42).ToString()),
+			(nameof(Strategy.MaxOrdersBeforeAggregation), "123"),
+			(nameof(Strategy.MaxTradesBeforeAggregation), "456"),
+			(nameof(Strategy.AggregationInterval), TimeSpan.FromMinutes(15).ToString()),
+			(nameof(Strategy.KeepStatistics), true.ToString()),
 			(nameof(Strategy.IndicatorSource), Level1Fields.SpreadMiddle.ToString()),
 			(nameof(Strategy.RiskFreeRate), 3.5m.ToString()),
 			(nameof(Strategy.OrdersKeepTime), TimeSpan.FromHours(6).ToString()),
@@ -2390,8 +2398,11 @@ public class StrategyDecomposedEquivalenceTests : BaseTestClass
 		AreEqual(1, reloaded.RiskManager.Rules.Count, "The risk rule must come back");
 		AreEqual(RiskActions.StopTrading, reloaded.RiskManager.Rules.First().Action);
 
-		// UnrealizedPnLInterval and MaxOrdersBeforeAggregation are not StrategyParams, so they are out of
-		// the round-trip and covered by Clone below instead.
+		AreEqual(strategy.UnrealizedPnLInterval, reloaded.Engine.UnrealizedPnLInterval);
+		AreEqual(strategy.MaxOrdersBeforeAggregation, reloaded.ReportSource.MaxOrdersBeforeAggregation);
+		AreEqual(strategy.MaxTradesBeforeAggregation, reloaded.ReportSource.MaxTradesBeforeAggregation);
+		AreEqual(strategy.AggregationInterval, reloaded.ReportSource.AggregationInterval);
+		IsTrue(reloaded.KeepStatistics);
 	}
 
 	[TestMethod]
@@ -2412,6 +2423,79 @@ public class StrategyDecomposedEquivalenceTests : BaseTestClass
 		AreEqual(true, clone.WaitAllTrades);
 
 		AreEqual(1, clone.RiskManager.Rules.Count, "The clone must copy the risk rule");
+		var rule = (RiskPositionSizeRule)clone.RiskManager.Rules.Single();
+		AreEqual(50m, rule.Position);
+		AreEqual(RiskActions.StopTrading, rule.Action);
+
+		foreach (var copy in new[] { strategy, clone })
+		{
+			var position = new PositionChangeMessage();
+			position.Add(PositionChangeTypes.CurrentValue, 49m);
+			IsFalse(copy.RiskManager.ProcessRules(position).Any());
+			position.Changes[PositionChangeTypes.CurrentValue] = 50m;
+			AreEqual(RiskActions.StopTrading, copy.RiskManager.ProcessRules(position).Single().Action);
+		}
+
+		rule.Position = 5m;
+		AreEqual(50m, ((RiskPositionSizeRule)strategy.RiskManager.Rules.Single()).Position);
+		AreEqual(strategy.UnrealizedPnLInterval, clone.UnrealizedPnLInterval);
+		AreEqual(strategy.MaxOrdersBeforeAggregation, clone.MaxOrdersBeforeAggregation);
+		AreEqual(strategy.MaxTradesBeforeAggregation, clone.MaxTradesBeforeAggregation);
+		AreEqual(strategy.AggregationInterval, clone.AggregationInterval);
+		IsTrue(clone.KeepStatistics);
+	}
+
+	[TestMethod]
+	public async Task ReportAndPnLParametersShareTheRuntimeSettings()
+	{
+		using var strategy = new ConfigStrategy();
+		strategy.Engine.UnrealizedPnLInterval = TimeSpan.FromSeconds(5);
+		strategy.ReportSource.MaxOrdersBeforeAggregation = 42;
+		strategy.ReportSource.MaxTradesBeforeAggregation = 27;
+		strategy.ReportSource.AggregationInterval = TimeSpan.Zero;
+
+		using var clone = await strategy.CloneAsync(CancellationToken);
+		AreEqual(TimeSpan.FromSeconds(5), clone.UnrealizedPnLInterval);
+		AreEqual(42, clone.MaxOrdersBeforeAggregation);
+		AreEqual(27, clone.MaxTradesBeforeAggregation);
+		AreEqual(TimeSpan.Zero, clone.AggregationInterval);
+
+		clone.Parameters[nameof(Strategy.MaxOrdersBeforeAggregation)].Value = 0;
+		AreEqual(0, clone.ReportSource.MaxOrdersBeforeAggregation);
+		AreEqual(42, strategy.MaxOrdersBeforeAggregation);
+		ThrowsExactly<ArgumentOutOfRangeException>(() => clone.UnrealizedPnLInterval = TimeSpan.FromTicks(-1));
+		ThrowsExactly<ArgumentOutOfRangeException>(() => clone.MaxTradesBeforeAggregation = -1);
+	}
+
+	[TestMethod]
+	public async Task SystemSettingsAreHiddenAndExcludedFromUserParameters()
+	{
+		using var strategy = new ConfigStrategy();
+		ApplyNonDefaultConfig(strategy);
+		var storage = new SettingsStorage();
+		await strategy.SaveAsync(storage, false, false, CancellationToken);
+		var values = ParamValues(storage);
+		IsTrue(values.ContainsKey(nameof(Strategy.Volume)));
+
+		foreach (var id in new[]
+		{
+			nameof(Strategy.UnrealizedPnLInterval), nameof(Strategy.MaxOrdersBeforeAggregation),
+			nameof(Strategy.MaxTradesBeforeAggregation), nameof(Strategy.AggregationInterval), nameof(Strategy.KeepStatistics),
+		})
+		{
+			var parameter = strategy.Parameters[id];
+			IsFalse(parameter.CanOptimize, id);
+			IsFalse(parameter.IsBrowsable(), id);
+			IsFalse(values.ContainsKey(id), id);
+		}
+
+		using var fresh = new ConfigStrategy();
+		await fresh.LoadAsync(storage, CancellationToken);
+		AreEqual(TimeSpan.FromMinutes(1), fresh.UnrealizedPnLInterval);
+		AreEqual(10_000, fresh.MaxOrdersBeforeAggregation);
+		AreEqual(10_000, fresh.MaxTradesBeforeAggregation);
+		AreEqual(TimeSpan.FromHours(1), fresh.AggregationInterval);
+		IsFalse(fresh.KeepStatistics);
 	}
 
 	[TestMethod]

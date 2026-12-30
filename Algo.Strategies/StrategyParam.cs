@@ -53,6 +53,8 @@ public interface IStrategyParam : IAsyncPersistable, INotifyPropertyChanged, IAt
 public class StrategyParam<T> : NotifiableObject, IStrategyParam
 {
 	private readonly EqualityComparer<T> _comparer;
+	private readonly Func<T> _getValue;
+	private readonly Action<T> _setValue;
 	private static readonly Type _valueType = typeof(T).GetUnderlyingType() ?? typeof(T);
 	private static readonly bool _isNullable = typeof(T).IsNullable();
 
@@ -74,6 +76,14 @@ public class StrategyParam<T> : NotifiableObject, IStrategyParam
 		_comparer = EqualityComparer<T>.Default;
 	}
 
+	// A setting owned by another component must also reflect changes made directly on that component.
+	internal StrategyParam(string id, Func<T> getValue, Action<T> setValue)
+		: this(id)
+	{
+		_getValue = getValue ?? throw new ArgumentNullException(nameof(getValue));
+		_setValue = setValue ?? throw new ArgumentNullException(nameof(setValue));
+	}
+
 	/// <inheritdoc />
 	public string Id { get; private set; }
 
@@ -82,16 +92,20 @@ public class StrategyParam<T> : NotifiableObject, IStrategyParam
 	/// <inheritdoc />
 	public T Value
 	{
-		get => _value;
+		get => _getValue is null ? _value : _getValue();
 		set
 		{
-			if (_comparer.Equals(_value, value))
+			if (_comparer.Equals(Value, value))
 				return;
 
 			if (!this.IsValid(value))
 				throw new ArgumentOutOfRangeException(nameof(value), value, LocalizedStrings.InvalidValue);
 
-			_value = value;
+			if (_setValue is null)
+				_value = value;
+			else
+				_setValue(value);
+
 			NotifyChanged();
 		}
 	}
