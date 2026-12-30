@@ -1,6 +1,7 @@
 ﻿namespace StockSharp.Tests;
 
 using StockSharp.Algo.Basket;
+using StockSharp.Algo.Candles;
 using StockSharp.Algo.Candles.Compression;
 using StockSharp.Algo.Commissions;
 using StockSharp.Algo.Indicators;
@@ -1878,6 +1879,210 @@ public class BacktestingTests : BaseTestClass
 			$"The market order sent on the first finished bar (at {strategy.EntryTime:HH:mm}) did not trade. " +
 			$"Order state is {strategy.EntryOrder.State}, balance {strategy.EntryOrder.Balance} of {strategy.EntryOrder.Volume}. " +
 			(failures.Count > 0 ? string.Join("; ", failures.Take(5)) : "No failure was reported."));
+	}
+
+	[TestMethod]
+	[DataRow(false, 0)]
+	[DataRow(true, 0)]
+	[DataRow(false, 3)]
+	[DataRow(true, 3)]
+	[Timeout(30_000, CooperativeCancellation = true)]
+	public async Task TwoMarketsReplayOnlyTheAvailableCandleVolume(bool increaseDepth, int latencySeconds)
+	{
+		var btc = new Security { Id = "BTCUSDT@TEST", Board = ExchangeBoard.Test, PriceStep = 0.1m, VolumeStep = 0.001m };
+		var ton = new Security { Id = "TONUSDT@TEST", Board = ExchangeBoard.Test, PriceStep = 0.0001m, VolumeStep = 0.001m };
+		var portfolio = Helper.CreatePortfolio();
+		var start = new DateTime(2024, 3, 1, 10, 0, 0, DateTimeKind.Utc);
+		var frame = TimeSpan.FromMinutes(1);
+		var fs = Helper.MemorySystem;
+		var storage = fs.GetStorage(fs.GetSubTemp());
+		foreach (var security in new[] { btc, ton })
+		{
+			var bars = CreateContiguousBars(security.ToSecurityId(), start, frame, 3);
+			foreach (var bar in bars)
+			{
+				bar.OpenPrice = bar.HighPrice = bar.LowPrice = bar.ClosePrice = security == btc ? 62000m : 3.7724m;
+				bar.TotalVolume = 0.320m;
+			}
+			await storage.GetTimeFrameCandleMessageStorage(security.ToSecurityId(), frame).SaveAsync(bars, CancellationToken);
+		}
+
+		await using var connector = CreateDeterministicConnector(new CollectionSecurityProvider([btc, ton]),
+			new CollectionPortfolioProvider([portfolio]), storage, start, start.AddMinutes(4));
+		connector.EmulationSettings.IncreaseDepthVolume = increaseDepth;
+		connector.EmulationSettings.Latency = TimeSpan.FromSeconds(latencySeconds);
+		connector.EmulationSettings.CommissionRules = [new CommissionTradeRule { Value = 0.01m }];
+		using var strategy = new FirstBarStrategy { Connector = connector, Security = btc, Portfolio = portfolio, TimeFrame = frame, Volume = 1m };
+		var fills = new List<ExecutionMessage>();
+		connector.EmulationAdapter.Emulator.NewOutMessageAsync += (message, _) =>
+		{
+			if (message is ExecutionMessage exec && exec.DataType == DataType.Transactions && exec.HasTradeInfo())
+				fills.Add(exec);
+			return default;
+		};
+		var (completed, errors, _) = await RunToTheEndAsync(connector, async () =>
+		{
+			strategy.Reset();
+			await strategy.StartAsync(CancellationToken);
+			connector.Connect();
+			connector.Subscribe(new(frame.TimeFrame(), ton));
+			await connector.StartAsync(CancellationToken);
+		});
+		IsTrue(completed);
+		AreEqual(0, errors.Length, string.Join(Environment.NewLine, errors.Select(e => e.Message)));
+		var entry = strategy.EntryOrder;
+		IsNotNull(entry);
+		var volume = increaseDepth ? 1m : 0.320m;
+		var fill = fills.Single();
+		var trade = strategy.MyTrades.Single().Trade;
+		AreEqual(btc.ToSecurityId(), fill.SecurityId);
+		AreEqual(start + frame + TimeSpan.FromSeconds(latencySeconds), fill.ServerTime);
+		AreEqual(fill.ServerTime, trade.ServerTime);
+		AreEqual(62000m, fill.TradePrice);
+		AreEqual(fill.TradePrice, trade.Price);
+		AreEqual(volume, fill.TradeVolume);
+		AreEqual(volume, trade.Volume);
+		AreEqual(volume, strategy.Position);
+		AreEqual(OrderStates.Done, entry.State);
+		AreEqual(1m - volume, entry.Balance);
+		AreEqual(0.01m, strategy.Commission);
+	}
+
+	[TestMethod]
+	[Timeout(30_000, CooperativeCancellation = true)]
+	public async Task ReplayAfterAnInterruptedTradeStartsWithAFreshClock()
+	{
+		var start = new DateTime(2026, 1, 2, 10, 0, 0, DateTimeKind.Utc);
+		var frame = TimeSpan.FromMinutes(1);
+		var security = Helper.CreateSecurity(100);
+		var portfolio = Helper.CreatePortfolio();
+		var fs = Helper.MemorySystem;
+		var storage = fs.GetStorage(fs.GetSubTemp());
+		await storage.GetTimeFrameCandleMessageStorage(security.ToSecurityId(), frame)
+			.SaveAsync(CreateContiguousBars(security.ToSecurityId(), start, frame, 4), CancellationToken);
+		await using var connector = CreateDeterministicConnector(new CollectionSecurityProvider([security]),
+			new CollectionPortfolioProvider([portfolio]), storage, start, start.AddMinutes(10));
+		var stops = 0;
+		var errors = new List<Exception>();
+		connector.StateChanged2 += state =>
+		{
+			if (state == ChannelStates.Stopped)
+				stops++;
+		};
+		connector.Error += errors.Add;
+		connector.SubscriptionFailed += (_, error, _) => errors.Add(error);
+
+		async Task Replay(bool interrupt, bool refuse)
+		{
+			connector.HistoryMessageAdapter.StopDate = start.AddMinutes(refuse ? 1 : 10);
+			connector.EmulationSettings.Failing = refuse ? 100 : 0;
+			using var strategy = new FirstBarStrategy { Connector = connector, Security = security, Portfolio = portfolio, TimeFrame = frame, Volume = 1m };
+			var disconnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			var failures = new List<OrderFail>();
+			void Disconnected() => disconnected.TrySetResult();
+			connector.Disconnected += Disconnected;
+			if (interrupt)
+				strategy.OwnTradeReceived += (_, _) => connector.Disconnect();
+			strategy.OrderRegisterFailReceived += (_, fail) =>
+			{
+				failures.Add(fail);
+				connector.Disconnect();
+			};
+
+			await strategy.StartAsync(CancellationToken);
+			connector.Connect();
+			await connector.StartAsync(CancellationToken);
+			await disconnected.Task.WaitAsync(CancellationToken);
+			connector.Disconnected -= Disconnected;
+			await strategy.StopAsync(CancellationToken);
+
+			AreEqual(0, errors.Count, errors.FirstOrDefault()?.Message);
+			AreEqual(!interrupt && !refuse, connector.IsFinished);
+			AreEqual(refuse ? 1 : 0, failures.Count);
+			AreEqual(refuse ? 0 : 1, strategy.MyTrades.Count());
+			if (refuse)
+				IsNotNull(failures.Single().Error);
+			await connector.ClearCacheAsync(CancellationToken);
+			AreEqual(default(DateTime), connector.EmulationAdapter.Emulator.CurrentTime);
+		}
+
+		await Replay(interrupt: true, refuse: false);
+		await Replay(interrupt: false, refuse: true);
+		await Replay(interrupt: false, refuse: false);
+		AreEqual(3, stops);
+	}
+
+	[TestMethod]
+	[DataRow(MessageTypes.Time, 0)]
+	[DataRow(MessageTypes.Time, 3)]
+	[DataRow(MessageTypes.Execution, 0)]
+	[DataRow(MessageTypes.Execution, 3)]
+	[DataRow(MessageTypes.QuoteChange, 0)]
+	[DataRow(MessageTypes.QuoteChange, 3)]
+	[Timeout(45_000, CooperativeCancellation = true)]
+	public async Task StrategySeesTheSameCloseAcrossAGap(MessageTypes trigger, int delaySeconds)
+	{
+		var start = new DateTime(2026, 1, 2, 10, 1, 0, DateTimeKind.Utc);
+		var close = start.AddMinutes(1);
+		var jump = start.AddMinutes(4);
+		var frame = TimeSpan.FromMinutes(1);
+
+		async Task<(DateTime Candle, DateTime Order, DateTime Fill, decimal Price, decimal? Commission)> Run(params DateTime[] times)
+		{
+			var security = Helper.CreateSecurity(100);
+			var other = Helper.CreateSecurity(200);
+			var id = other.ToSecurityId();
+			var portfolio = Helper.CreatePortfolio();
+			var fs = Helper.MemorySystem;
+			var storage = fs.GetStorage(fs.GetSubTemp());
+			await storage.GetTimeFrameCandleMessageStorage(security.ToSecurityId(), frame)
+				.SaveAsync(CreateContiguousBars(security.ToSecurityId(), start, frame, 1), CancellationToken);
+			if (trigger == MessageTypes.QuoteChange)
+			{
+				await storage.GetQuoteMessageStorage(id).SaveAsync([.. times.Select(time => new QuoteChangeMessage
+				{
+					SecurityId = id, ServerTime = time, Bids = [new(199m, 10m)], Asks = [new(201m, 10m)],
+				})], CancellationToken);
+			}
+			else if (times.Length > 0)
+			{
+				await storage.GetTickMessageStorage(id).SaveAsync([.. times.Select(time => new ExecutionMessage
+				{
+					DataTypeEx = DataType.Ticks, SecurityId = id, ServerTime = time, TradeId = time.Ticks,
+					TradePrice = 200m, TradeVolume = 10m,
+				})], CancellationToken);
+			}
+
+			await using var connector = CreateDeterministicConnector(new CollectionSecurityProvider([security, other]),
+				new CollectionPortfolioProvider([portfolio]), storage, start, jump);
+			connector.EmulationSettings.Latency = TimeSpan.FromSeconds(delaySeconds);
+			connector.EmulationSettings.CommissionRules = [new CommissionTradeRule { Value = 0.01m }];
+			using var strategy = new FirstBarStrategy { Connector = connector, Security = security, Portfolio = portfolio, TimeFrame = frame, Volume = 1m };
+			var (completed, errors, _) = await RunToTheEndAsync(connector, async () =>
+			{
+				strategy.Reset();
+				await strategy.StartAsync(CancellationToken);
+				connector.Connect();
+				if (times.Length > 0)
+					connector.Subscribe(new(trigger == MessageTypes.QuoteChange ? DataType.MarketDepth : DataType.Ticks, other));
+				await connector.StartAsync(CancellationToken);
+			});
+			IsTrue(completed);
+			AreEqual(0, errors.Length, string.Join(Environment.NewLine, errors.Select(e => e.Message)));
+			var trade = strategy.MyTrades.Single().Trade;
+			return (strategy.Sightings.Single(s => s.State == CandleStates.Finished).LocalTime,
+				strategy.EntryTime.Value, trade.ServerTime, trade.Price, strategy.Commission);
+		}
+
+		// With no intermediate data the replay clock advances directly to the end of the run.
+		var uninterrupted = trigger == MessageTypes.Time ? await Run(close) : await Run(close, jump);
+		AreEqual(close, uninterrupted.Candle);
+		AreEqual(close, uninterrupted.Order);
+		AreEqual(close.AddSeconds(delaySeconds), uninterrupted.Fill);
+		AreEqual(0.01m, uninterrupted.Commission);
+		AreEqual(uninterrupted, trigger == MessageTypes.Time ? await Run() : await Run(jump));
+		if (trigger != MessageTypes.Time)
+			AreEqual(uninterrupted, await Run(close.AddTicks(1), jump));
 	}
 
 	// Where a Designer template lands once it is compiled in: every file of Designer.Templates\Backtest
@@ -4085,7 +4290,173 @@ public class BacktestingTests : BaseTestClass
 			$"and its trades: [{first.tradeIds}] then [{second.tradeIds}]");
 	}
 
-	private static IMessageAdapter CreateBookAdapter(MockHistoryAdapter history, Security security, List<QuoteChangeMessage> books, List<Exception> errors, bool emulationOnly = true)
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	[Timeout(30000, CooperativeCancellation = true)]
+	public async Task EmulationAdapter_LiveCandleUpdatesDoNotReplayTheOpenOrRepeatAtTheClose(bool withDepth)
+	{
+		var security = CreateTestSecurity();
+		var id = security.ToSecurityId();
+		var feed = new MockHistoryAdapter();
+		var errors = new List<Exception>();
+		using var adapter = CreateBookAdapter(feed, security, [], errors, emulationOnly: false);
+		var updates = new List<(CandleStates state, decimal close)>();
+		adapter.NewOutMessageAsync += (message, _) =>
+		{
+			if (message is CandleMessage candle)
+				updates.Add((candle.State, candle.ClosePrice));
+
+			return default;
+		};
+
+		var frame = TimeSpan.FromMinutes(1);
+		const long subscriptionId = 501;
+		await adapter.SendInMessageAsync(new ConnectMessage(), CancellationToken);
+		if (withDepth)
+		{
+			await adapter.SendInMessageAsync(new MarketDataMessage
+			{
+				SecurityId = id, TransactionId = 500, DataType2 = DataType.MarketDepth, IsSubscribe = true,
+			}, CancellationToken);
+		}
+
+		await adapter.SendInMessageAsync(new MarketDataMessage
+		{
+			SecurityId = id, TransactionId = subscriptionId,
+			DataType2 = frame.TimeFrame(), IsSubscribe = true, IsFinishedOnly = false,
+		}, CancellationToken);
+
+		var start = DateTime.UtcNow;
+		ValueTask Feed(int seconds, decimal close, CandleStates state = CandleStates.Active)
+			=> feed.ReplayAsync(new TimeFrameCandleMessage
+			{
+				SecurityId = id, SubscriptionId = withDepth ? subscriptionId : 0, OriginalTransactionId = subscriptionId,
+				TypedArg = frame, OpenTime = start, CloseTime = start + frame, LocalTime = start.AddSeconds(seconds),
+				OpenPrice = 48980.60m, HighPrice = 48999m, LowPrice = close, ClosePrice = close,
+				TotalVolume = seconds, State = state,
+			}, CancellationToken);
+
+		await Feed(26, 48970m);
+		await Feed(32, 48945.70m);
+		await Feed(45, 48916.90m);
+		await Feed(60, 48916.90m, CandleStates.Finished);
+		IsEmpty(errors, errors.FirstOrDefault()?.ToString());
+		AreEqual(new[]
+		{
+			(CandleStates.Active, 48970m), (CandleStates.Active, 48945.70m),
+			(CandleStates.Active, 48916.90m), (CandleStates.Finished, 48916.90m),
+		}, updates.ToArray(), string.Join(", ", updates));
+	}
+
+	public static IEnumerable<object[]> LiveCandleVolumes => [[10, 11], [4, 11], [10, 10]];
+
+	[TestMethod]
+	[DynamicData(nameof(LiveCandleVolumes))]
+	[Timeout(10_000, CooperativeCancellation = true)]
+	public async Task LiveCandleRevisionsDoNotRefillConsumedLiquidity(int bought, int finalVolume)
+	{
+		var frame = TimeSpan.FromMinutes(1);
+		var start = Paths.HistoryBeginDate;
+
+		TimeFrameCandleMessage Bar(DateTime open, CandleStates state, int volume)
+			=> new()
+			{
+				TypedArg = frame, State = state, OpenTime = open, CloseTime = open + frame,
+				LocalTime = state == CandleStates.Active ? open.AddSeconds(1) : open + frame,
+				OpenPrice = 100m, HighPrice = 100m, LowPrice = 100m, ClosePrice = 100m, TotalVolume = volume,
+			};
+
+		await AssertLiveCandleFillsAsync(Sides.Buy, frame,
+		[
+			(Bar(start, CandleStates.Active, 10), bought, bought),
+			(Bar(start, CandleStates.Finished, finalVolume), finalVolume, finalVolume - bought),
+			(Bar(start + frame, CandleStates.Active, 3), 3m, 3m),
+		]);
+	}
+
+	[TestMethod]
+	[DataRow(Sides.Buy)]
+	[DataRow(Sides.Sell)]
+	[Timeout(30_000, CooperativeCancellation = true)]
+	public async Task LiveCandleRevisionsMatchTheVolumeOfTheUnderlyingMinutes(Sides side)
+	{
+		if (SkipIfNoHistoryData()) return;
+
+		var id = CreateTestSecurity().ToSecurityId();
+		var minute = TimeSpan.FromMinutes(1);
+		var frame = TimeSpan.FromMinutes(5);
+		var builder = new TimeFrameCandleBuilder(new InMemoryExchangeInfoProvider());
+		var compressor = new BiggerTimeFrameCandleCompressor(new MarketDataMessage
+		{
+			SecurityId = id, DataType2 = frame.TimeFrame(), IsSubscribe = true,
+		}, builder, minute.TimeFrame());
+
+		var updates = new List<(CandleMessage, decimal, decimal)>();
+		var start = Paths.HistoryBeginDate;
+		var storage = GetHistoryStorage().GetTimeFrameCandleMessageStorage(id, minute);
+		await foreach (var bar in storage.LoadAsync(start, start.AddHours(1)).WithCancellation(CancellationToken))
+		{
+			var update = compressor.Process(bar).Last().TypedClone();
+			update.LocalTime = bar.OpenTime + minute;
+
+			// Sweep the available book on every revision. Only the new minute can add liquidity.
+			updates.Add((update, update.TotalVolume, bar.TotalVolume));
+		}
+
+		IsTrue(updates.Count >= 60);
+		await AssertLiveCandleFillsAsync(side, frame, updates);
+	}
+
+	private async Task AssertLiveCandleFillsAsync(Sides side, TimeSpan frame, IEnumerable<(CandleMessage Update, decimal Request, decimal Expected)> updates)
+	{
+		var security = CreateTestSecurity();
+		security.PriceStep = 0.1m;
+		security.VolumeStep = 0.001m;
+		var id = security.ToSecurityId();
+		var feed = new MockHistoryAdapter();
+		var errors = new List<Exception>();
+		using var adapter = CreateBookAdapter(feed, security, [], errors, emulationOnly: false);
+		adapter.Settings.IncreaseDepthVolume = false;
+		var fills = new List<ExecutionMessage>();
+		adapter.NewOutMessageAsync += (message, _) =>
+		{
+			if (message is ExecutionMessage exec && exec.DataType == DataType.Transactions && exec.HasTradeInfo())
+				fills.Add(exec);
+
+			return default;
+		};
+
+		await adapter.SendInMessageAsync(new ConnectMessage(), CancellationToken);
+		const long subscriptionId = 501;
+		await adapter.SendInMessageAsync(new MarketDataMessage
+		{
+			TransactionId = subscriptionId, SecurityId = id, DataType2 = frame.TimeFrame(), IsSubscribe = true, IsFinishedOnly = false,
+		}, CancellationToken);
+
+		// The live connection starts now. Keep the original market times and intervals between arrivals.
+		var offset = DateTime.UtcNow - Paths.HistoryBeginDate;
+		var transactionId = subscriptionId;
+		foreach (var (update, request, expected) in updates)
+		{
+			update.LocalTime += offset;
+			update.SecurityId = id;
+			update.OriginalTransactionId = subscriptionId;
+			await feed.ReplayAsync(update, CancellationToken);
+			fills.Clear();
+			await adapter.SendInMessageAsync(new OrderRegisterMessage
+			{
+				TransactionId = ++transactionId, SecurityId = id, Side = side, Volume = request, LocalTime = update.LocalTime,
+				OrderType = OrderTypes.Market, PortfolioName = Messages.Extensions.SimulatorPortfolioName,
+			}, CancellationToken);
+
+			IsEmpty(errors, errors.FirstOrDefault()?.ToString());
+			AreEqual(expected, fills.Where(f => f.OriginalTransactionId == transactionId).Sum(f => f.TradeVolume.Value),
+				$"{side} at {update.LocalTime - offset:O}, cumulative volume {update.TotalVolume}");
+		}
+	}
+
+	private static EmulationMessageAdapter CreateBookAdapter(MockHistoryAdapter history, Security security, List<QuoteChangeMessage> books, List<Exception> errors, bool emulationOnly = true)
 	{
 		var adapter = new EmulationMessageAdapter(
 			history, new PassThroughMessageChannel(), emulationOnly,
@@ -4246,7 +4617,7 @@ public class BacktestingTests : BaseTestClass
 	{
 		public List<string> ReceivedMessages { get; } = [];
 
-		public ValueTask ReplayAsync(QuoteChangeMessage message, CancellationToken cancellationToken)
+		public ValueTask ReplayAsync(Message message, CancellationToken cancellationToken)
 			=> SendOutMessageAsync(message, cancellationToken);
 
 		public MockHistoryAdapter() : base(new IncrementalIdGenerator())

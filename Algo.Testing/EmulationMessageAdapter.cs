@@ -41,6 +41,7 @@ public class EmulationMessageAdapter : MessageAdapterWrapper, IEmulationMessageA
 		Emulator = new MarketEmulator(securityProvider, portfolioProvider, exchangeInfoProvider, TransactionIdGenerator)
 		{
 			Parent = this,
+			ReplayHistoricalCandles = isEmulationOnly,
 			Settings =
 			{
 				ConvertTime = true,
@@ -373,16 +374,16 @@ public class EmulationMessageAdapter : MessageAdapterWrapper, IEmulationMessageA
 
 			default:
 			{
+				// The engine is the sole publisher for its candle subscriptions. It holds a
+				// historical bar until its close and passes a live update through immediately.
+				if (message is CandleMessage candle && (_isEmulationOnly || candle.GetAnsweredSubscriptionIds().Any(_subscriptionIds.Contains)))
+				{
+					await SendToEmulator(candle, cancellationToken);
+					break;
+				}
+
 				if (message is ISubscriptionIdMessage subscrMsg)
 					await TrySendToEmulator(subscrMsg, cancellationToken);
-
-				// A bar becomes known when it closes, and in a run where the emulator owns the clock
-				// it is the emulator that hands the bar over: at its close, with the prices the bar
-				// recorded already in the book. The stored copy carries the time the bar opened, so
-				// letting it past here as well would show a strategy the whole of a bar - its high,
-				// its low, its close - at the instant that bar began.
-				if (_isEmulationOnly && message is CandleMessage)
-					break;
 
 				if (OwnInnerAdapter)
 					await base.OnInnerAdapterNewOutMessageAsync(message, cancellationToken);

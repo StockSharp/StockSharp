@@ -1446,6 +1446,68 @@ public class ProtectionTests : BaseTestClass
 		isTake.AssertFalse();
 	}
 
+	[TestMethod]
+	[DataRow(Sides.Buy, false)]
+	[DataRow(Sides.Buy, true)]
+	[DataRow(Sides.Sell, false)]
+	[DataRow(Sides.Sell, true)]
+	public async Task ProtectionUsesTheFirstEligibleEventAtTheSameTime(Sides side, bool tickFirst)
+	{
+		var btc = CreateProtectionSecurity("BTCUSDT");
+		var ton = CreateProtectionSecurity("TONUSDT");
+		var portfolio = new Portfolio { Name = "multi_asset" };
+		var time = new DateTime(2024, 3, 1, 10, 0, 0, DateTimeKind.Utc);
+		var orders = new List<Order>();
+		var connector = new Mock<IConnector>();
+		connector.Setup(c => c.TransactionIdGenerator).Returns(new IncrementalIdGenerator());
+		connector.Setup(c => c.RegisterOrder(It.IsAny<Order>())).Callback<Order>(orders.Add);
+		using var strategy = new HighLevelBindStrategy { Connector = connector.Object, Security = btc, Portfolio = portfolio };
+		strategy.StartProtection(new Unit(5m), new Unit(5m), useMarketOrders: true, isLocalStop: true);
+		await strategy.StartAsync(CancellationToken);
+		await strategy.Engine.OnMessageAsync(new StrategyEngine.StrategyStateMessage(ProcessStates.Started), CancellationToken);
+		var other = strategy.BindTicks(ton).Subscription;
+		var ticks = strategy.BindTicks(btc).Subscription;
+		var candles = strategy.BindCandles(btc).Subscription;
+		var bid = strategy.Quotes(btc).Bind(_ => { }).Start().Subscription;
+		var ask = new Subscription(DataType.Level1, btc);
+		ask.MarketData.BuildField = Level1Fields.BestAskPrice;
+		strategy.Level1(ask).Bind(_ => { }).Start();
+		var transactions = new Subscription(DataType.Transactions);
+		strategy.Subscriptions.Subscribe(transactions);
+		var entry = strategy.CreateOrder(side, 0m, 1m);
+		entry.TransactionId = 1;
+		strategy.RegisterOrder(entry);
+		FillProtectionOrder(strategy, transactions, entry, 100m, 1, time);
+
+		var isLong = side == Sides.Buy;
+		var target = isLong ? 106m : 94m;
+		void Quote(Subscription subscription, decimal value)
+			=> connector.Raise(c => c.Level1Received += null, subscription, new Level1ChangeMessage
+			{
+				SecurityId = btc.ToSecurityId(), ServerTime = time, LocalTime = time,
+				Changes = { [subscription.MarketData.BuildField.Value] = value },
+			});
+
+		connector.Raise(c => c.TickTradeReceived += null, other, CreateProtectionTick(ton, 3.7724m, time));
+		AreEqual(1, orders.Count);
+		Quote(isLong ? ask : bid, target);
+		AreEqual(1, orders.Count);
+		connector.Raise(c => c.CandleReceived += null, candles, CreateProtectionCandle(btc, 100m, time));
+		AreEqual(1, orders.Count);
+		if (tickFirst)
+			connector.Raise(c => c.TickTradeReceived += null, ticks, CreateProtectionTick(btc, target, time));
+		else
+			Quote(isLong ? bid : ask, target);
+		AreEqual(2, orders.Count);
+		Quote(isLong ? bid : ask, target);
+		connector.Raise(c => c.TickTradeReceived += null, ticks, CreateProtectionTick(btc, target, time));
+		connector.Raise(c => c.CandleReceived += null, candles, CreateProtectionCandle(btc, target, time));
+		AreEqual(2, orders.Count);
+		AreSame(btc, orders[1].Security);
+		AreSame(portfolio, orders[1].Portfolio);
+		AreEqual(isLong ? Sides.Sell : Sides.Buy, orders[1].Side);
+	}
+
 	// Exposes the protected high-level subscription helpers, so a test can bind several securities.
 	private class HighLevelBindStrategy : Strategy
 	{

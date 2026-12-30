@@ -6,6 +6,110 @@ using StockSharp.MatchingEngine;
 [TestClass]
 public class MarketEmulatorTests : BaseTestClass
 {
+	[TestMethod]
+	[Timeout(10_000, CooperativeCancellation = true)]
+	public async Task ResetDuringCandleDeliveryDoesNotAdvanceTheNextReplay()
+	{
+		var id = Helper.CreateSecurityId();
+		using var emu = CreateEmuWithEvents(id, out var messages);
+		using IMessageAdapter adapter = new MarketEmulatorAdapter(emu, new IncrementalIdGenerator());
+		var received = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		adapter.NewOutMessageAsync += async (message, ct) =>
+		{
+			if (message is CandleMessage { State: CandleStates.Finished })
+			{
+				received.TrySetResult();
+				await release.Task.WaitAsync(ct);
+			}
+		};
+
+		await SendFlatBar(emu, id, 0, _stepMarketTime, 100m);
+		var jump = _stepMarketTime.AddMinutes(5);
+		var replay = adapter.SendInMessageAsync(new TimeMessage { LocalTime = jump, ServerTime = jump }, CancellationToken).AsTask();
+		await received.Task.WaitAsync(CancellationToken);
+		var reset = adapter.SendInMessageAsync(new ResetMessage(), CancellationToken).AsTask();
+		release.SetResult();
+		await Task.WhenAll(reset, replay);
+
+		AreEqual(MessageTypes.Reset, messages.Last().Type);
+		var restart = _stepMarketTime.AddDays(-1);
+		await adapter.SendInMessageAsync(new TimeMessage { LocalTime = restart, ServerTime = restart }, CancellationToken);
+		AreEqual(restart, emu.CurrentTime);
+		AssertNoEmulatorErrors(messages);
+	}
+
+	[TestMethod]
+	[Timeout(10_000, CooperativeCancellation = true)]
+	public async Task ResetDuringOrderDeliveryDiscardsTheRemainingReports()
+	{
+		var id = Helper.CreateSecurityId();
+		using var emu = CreateEmuWithEvents(id, out var messages);
+		using IMessageAdapter adapter = new MarketEmulatorAdapter(emu, new IncrementalIdGenerator());
+		await AddBookAsync(emu, id, _stepMarketTime);
+		adapter.NewOutMessageAsync += async (message, ct) =>
+		{
+			if (message is ExecutionMessage { HasOrderInfo: true } && !messages.OfType<ResetMessage>().Any())
+				await adapter.SendInMessageAsync(new ResetMessage(), ct);
+		};
+
+		await adapter.SendInMessageAsync(MarketOrder(id, Sides.Buy, _stepMarketTime), CancellationToken);
+		AreEqual(1, messages.OfType<ResetMessage>().Count());
+		AreEqual(MessageTypes.Reset, messages.Last().Type);
+		AssertNoEmulatorErrors(messages);
+	}
+
+	/// <summary>Reset must wait for an earlier lookup so the old book cannot reappear in the next replay.</summary>
+	[TestMethod]
+	public async Task ResetWaitsForAnInFlightSecurityLookup()
+	{
+		var id = Helper.CreateSecurityId();
+		var lookup = new TaskCompletionSource<Security>(TaskCreationOptions.RunContinuationsAsynchronously);
+		var provider = new Mock<ISecurityProvider>();
+		provider.Setup(p => p.LookupByIdAsync(id, It.IsAny<CancellationToken>())).Returns(new ValueTask<Security>(lookup.Task));
+		using IMarketEmulator emu = new MarketEmulator(provider.Object, new CollectionPortfolioProvider([Portfolio.CreateSimulator()]),
+			new InMemoryExchangeInfoProvider(), new IncrementalIdGenerator());
+
+		var book = AddBookAsync(emu, id, _stepMarketTime);
+		IsFalse(book.IsCompleted);
+		var reset = emu.SendInMessageAsync(new ResetMessage(), CancellationToken).AsTask();
+		var resetBeforeLookup = reset.IsCompleted;
+		lookup.SetResult(new Security { Id = id.ToStringId() });
+		await Task.WhenAll(book, reset);
+
+		IsFalse(resetBeforeLookup);
+		IsNull(((MarketEmulator)emu).GetSecurityState(id).OrderBook.BestBid);
+	}
+
+	/// <summary>The clock can close one market while a subscription arrives for another.</summary>
+	[TestMethod]
+	public async Task SubscriptionArrivingWhileAnotherMarketClosesCannotInvalidateTheClock()
+	{
+		var first = Helper.CreateSecurityId();
+		var next = Helper.CreateSecurityId();
+		using var emu = CreateEmuWithEvents([first, next], out var messages);
+		var end = _stepMarketTime;
+		await AddBookAsync(emu, first, end);
+		await emu.SendInMessageAsync(new HistoryEndMessage { SecurityId = first, LocalTime = end, ServerTime = end }, CancellationToken);
+
+		// Start a subscription while ProcessTime is still visiting the closed market.
+		Task subscription = null;
+		emu.LogLevel = LogLevels.Info;
+		emu.Log += _ => subscription ??= emu.SendInMessageAsync(new MarketDataMessage
+		{
+			SecurityId = next, DataType2 = DataType.MarketDepth, IsSubscribe = true, TransactionId = 42,
+		}, CancellationToken).AsTask();
+
+		var now = end.AddMinutes(1);
+		await emu.SendInMessageAsync(new TimeMessage { LocalTime = now, ServerTime = now }, CancellationToken);
+		IsNotNull(subscription);
+		await subscription;
+		await AddBookAsync(emu, next, now);
+		IsNull(messages.OfType<ErrorMessage>().FirstOrDefault()?.Error);
+		IsTrue(messages.OfType<TimeMessage>().Any(m => m.LocalTime == now));
+		IsTrue(messages.OfType<QuoteChangeMessage>().Any(m => m.SecurityId == next));
+	}
+
 	/// <summary>Old settings must still round-trip, but the book matcher has no selectable candle price.</summary>
 	[TestMethod]
 	public async Task AStoredCandlePriceSurvivesLoadingWithoutOfferingAFictitiousExecutionMode()
@@ -274,6 +378,56 @@ public class MarketEmulatorTests : BaseTestClass
 		var fill = replies.Single(m => m.HasTradeInfo());
 		AreEqual(103m, fill.TradePrice);
 		AreEqual(time.AddSeconds(3), fill.ServerTime);
+		AssertNoEmulatorErrors(messages);
+	}
+
+	[TestMethod]
+	[DataRow(MessageTypes.Time, 0)]
+	[DataRow(MessageTypes.Time, 3)]
+	[DataRow(MessageTypes.Execution, 0)]
+	[DataRow(MessageTypes.Execution, 3)]
+	[DataRow(MessageTypes.QuoteChange, 0)]
+	[DataRow(MessageTypes.QuoteChange, 3)]
+	[DataRow(MessageTypes.QuoteChange, 240)]
+	public async Task OrdersOnCandleCloseObserveTheMarketAtArrival(MessageTypes trigger, int delaySeconds)
+	{
+		var id = Helper.CreateSecurityId();
+		using var emu = CreateEmuWithEvents(id, out var messages);
+		var close = _stepMarketTime.AddMinutes(1);
+		var jump = close.AddMinutes(3);
+		var arrival = close.AddSeconds(delaySeconds);
+		emu.Settings.Latency = TimeSpan.FromSeconds(delaySeconds);
+		emu.NewOutMessageAsync += async (message, ct) =>
+		{
+			if (message is CandleMessage { State: CandleStates.Finished })
+				await emu.SendInMessageAsync(MarketOrder(id, Sides.Buy, message.LocalTime), ct);
+		};
+
+		await SendFlatBar(emu, id, 0, _stepMarketTime, 100m);
+		switch (trigger)
+		{
+			case MessageTypes.Time:
+				await emu.SendInMessageAsync(new TimeMessage { LocalTime = jump }, CancellationToken);
+				break;
+			case MessageTypes.Execution:
+				await emu.SendInMessageAsync(new ExecutionMessage
+				{
+					DataTypeEx = DataType.Ticks, SecurityId = id, LocalTime = jump, ServerTime = jump,
+					TradePrice = 201, TradeVolume = 10,
+				}, CancellationToken);
+				break;
+			case MessageTypes.QuoteChange:
+				await AddBookAsync(emu, id, jump, 200, 201);
+				break;
+		}
+
+		AreEqual(close, messages.OfType<CandleMessage>().Single(c => c.State == CandleStates.Finished).LocalTime);
+		var trades = messages.OfType<ExecutionMessage>().Where(m => m.DataType == DataType.Transactions && m.HasTradeInfo());
+		AreEqual(arrival <= jump ? 1 : 0, trades.Count());
+		await emu.SendInMessageAsync(new TimeMessage { LocalTime = jump.AddMinutes(2) }, CancellationToken);
+		var fill = trades.Single();
+		AreEqual(arrival, fill.ServerTime);
+		AreEqual(arrival <= jump ? 100m : 201m, fill.TradePrice);
 		AssertNoEmulatorErrors(messages);
 	}
 
@@ -3706,15 +3860,14 @@ public class MarketEmulatorTests : BaseTestClass
 	/// takes matching back, a later opposite order trades against that level at a price of zero.
 	/// </summary>
 	[TestMethod]
-	public async Task CandleMarketOrderRemainderIsNotQueued()
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task CandleMarketOrderRemainderIsNotQueued(bool increaseDepth)
 	{
 		var id = Helper.CreateSecurityId();
-		var emu = CreateEmuWithEvents(id, out var res);
+		using var emu = CreateEmuWithEvents(id, out var res);
 		var now = DateTime.UtcNow;
-
-		// Off, so the candle's traded volume is what the order can fill and there is a remainder
-		// at all. With it on - the default - the order fills in full and leaves nothing to queue.
-		emu.Settings.IncreaseDepthVolume = false;
+		emu.Settings.IncreaseDepthVolume = increaseDepth;
 
 		var candleSubscriptionId = _idGenerator.GetNextId();
 
@@ -3765,15 +3918,15 @@ public class MarketEmulatorTests : BaseTestClass
 			.Where(m => m.OriginalTransactionId == buy.TransactionId && m.HasTradeInfo())
 			.ToArray();
 
-		AreEqual(1, buyTrades.Length, "the candle fills the order once, for what it traded");
-		AreEqual(0.32m, buyTrades[0].TradeVolume);
+		AreEqual(1, buyTrades.Length, "the candle fills the order once");
+		AreEqual(increaseDepth ? 1m : 0.32m, buyTrades[0].TradeVolume);
 
 		var buyState = res
 			.OfType<ExecutionMessage>()
 			.Last(m => m.OriginalTransactionId == buy.TransactionId && m.HasOrderInfo && !m.HasTradeInfo());
 
 		AreEqual(OrderStates.Done, buyState.OrderState, "a market order that cannot be filled further is done, not active");
-		AreEqual(0.68m, buyState.Balance);
+		AreEqual(increaseDepth ? 0m : 0.68m, buyState.Balance);
 
 		foreach (var book in res.OfType<QuoteChangeMessage>())
 		{

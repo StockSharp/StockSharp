@@ -14,6 +14,33 @@ public class HistoryEmulationConnectorTests : BaseTestClass
 
 	[TestMethod]
 	[Timeout(10_000, CooperativeCancellation = true)]
+	public async Task DuplicateEndKeepsTheOriginalFailureAndRestartClearsIt()
+	{
+		using var connector = new ReplayConnector();
+		using var history = connector.HistoryMessageAdapter;
+		connector.EmulationAdapter.OwnInnerAdapter = false;
+		var failure = new InvalidOperationException("The last subscription failed");
+		var states = new List<ChannelStates>();
+		connector.StateChanged2 += states.Add;
+
+		await connector.StartAsync(CancellationToken);
+		await connector.EndReplayAsync(failure, CancellationToken);
+		await connector.EndReplayAsync(null, CancellationToken);
+		await connector.CompleteDisconnectAsync(CancellationToken);
+		AreSame(failure, connector.StopError);
+		IsFalse(connector.IsFinished);
+
+		await connector.StartAsync(CancellationToken);
+		IsNull(connector.StopError);
+		IsFalse(connector.IsFinished);
+		await connector.EndReplayAsync(null, CancellationToken);
+		await connector.CompleteDisconnectAsync(CancellationToken);
+		IsTrue(connector.IsFinished);
+		AreEqual(2, states.Count(s => s == ChannelStates.Stopped));
+	}
+
+	[TestMethod]
+	[Timeout(10_000, CooperativeCancellation = true)]
 	public async Task LateSuspendPreservesTheReplayFailure()
 	{
 		using var connector = new ReplayConnector();
