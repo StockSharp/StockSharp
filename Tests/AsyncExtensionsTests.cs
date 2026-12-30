@@ -1032,6 +1032,40 @@ public class AsyncExtensionsTests : BaseTestClass
 	}
 
 	/// <summary>
+	/// The caller can dispose the transport as soon as the enumerator returns. A pending
+	/// unsubscribe must have a chance to finish first, even if the peer has just disconnected.
+	/// </summary>
+	[TestMethod]
+	[Timeout(6000, CooperativeCancellation = true)]
+	public async Task SubscribeAsyncGeneric_Cancel_WaitsForTheUnsubscribeWrite()
+	{
+		var write = AsyncHelper.CreateTaskCompletionSource<bool>();
+		using var adapter = new ControlledTestAdapter { UnsubscribeWrite = write.Task };
+		using var cts = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken);
+		var sub = new MarketDataMessage
+		{
+			DataType2 = DataType.Level1,
+			SecurityId = new SecurityId { SecurityCode = "TEST", BoardCode = BoardCodes.Test },
+		};
+
+		var stream = adapter.SubscribeAsync<Level1ChangeMessage>(sub).GetAsyncEnumerator(cts.Token);
+		var first = stream.MoveNextAsync();
+		await adapter.WaitForSubscriptionStarted(CancellationToken);
+		await adapter.SendLevel1Data(sub.TransactionId, CancellationToken);
+		IsTrue(await first);
+		await cts.CancelAsync();
+
+		var cleanup = stream.DisposeAsync().AsTask();
+		AreEqual(sub.TransactionId, await adapter.WaitForUnsubscription(CancellationToken));
+		var returnedEarly = cleanup.IsCompleted;
+		write.SetException(new ObjectDisposedException("NetworkStream"));
+		await cleanup;
+		IsFalse(returnedEarly, "The caller could close the stream before the unsubscribe write completed.");
+		AreEqual(1, adapter.UnsubscriptionCount);
+		IsFalse(adapter.UnsubscribeTokenCanBeCanceled);
+	}
+
+	/// <summary>
 	/// Test that generic SubscribeAsync completes on cancellation without hanging.
 	/// </summary>
 	[TestMethod]
@@ -1199,6 +1233,7 @@ public class AsyncExtensionsTests : BaseTestClass
 		/// </summary>
 		public bool AutoSendSubscriptionResponse { get; set; } = true;
 		public bool HoldSubscriptionSend { get; set; }
+		public Task UnsubscribeWrite { get; init; } = Task.CompletedTask;
 		public bool HasReceivedUnsubscription => _unsubscriptionReceived.Task.IsCompleted;
 		public int UnsubscriptionCount => Volatile.Read(ref _unsubscriptionCount);
 		public bool UnsubscribeTokenCanBeCanceled { get; private set; }
@@ -1262,6 +1297,7 @@ public class AsyncExtensionsTests : BaseTestClass
 					UnsubscribeTokenCanBeCanceled = cancellationToken.CanBeCanceled;
 					Interlocked.Increment(ref _unsubscriptionCount);
 					_unsubscriptionReceived.TrySetResult(mdm.OriginalTransactionId);
+					await UnsubscribeWrite;
 					// Unsubscribe - send response (not finished - finished is for subscription completion)
 					await SendOutMessageAsync(new SubscriptionResponseMessage { OriginalTransactionId = mdm.TransactionId }, cancellationToken);
 					break;

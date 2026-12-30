@@ -24,7 +24,7 @@ public abstract partial class MessageAdapter : BaseLogReceiver, IMessageAdapter,
 			Categories = attr.Categories;
 	}
 
-	private IEnumerable<MessageTypes> CheckDuplicate(IEnumerable<MessageTypes> value, string propName)
+	private void SetMessageTypes(ref IEnumerable<MessageTypes> field, IEnumerable<MessageTypes> value, [CallerMemberName] string propName = null)
 	{
 		if (value == null)
 			throw new ArgumentNullException(nameof(value));
@@ -35,9 +35,8 @@ public abstract partial class MessageAdapter : BaseLogReceiver, IMessageAdapter,
 		if (duplicate != null)
 			throw new ArgumentException(LocalizedStrings.HasDuplicates.Put(duplicate.Key), nameof(value));
 
+		field = arr;
 		OnPropertyChanged(propName);
-
-		return arr;
 	}
 
 	private IEnumerable<MessageTypes> _supportedInMessages = [];
@@ -47,7 +46,7 @@ public abstract partial class MessageAdapter : BaseLogReceiver, IMessageAdapter,
 	public virtual IEnumerable<MessageTypes> SupportedInMessages
 	{
 		get => _supportedInMessages;
-		set => _supportedInMessages = CheckDuplicate(value, nameof(SupportedInMessages));
+		set => SetMessageTypes(ref _supportedInMessages, value);
 	}
 
 	private IEnumerable<MessageTypes> _notSupportedResultMessages = [];
@@ -57,7 +56,7 @@ public abstract partial class MessageAdapter : BaseLogReceiver, IMessageAdapter,
 	public virtual IEnumerable<MessageTypes> NotSupportedResultMessages
 	{
 		get => _notSupportedResultMessages;
-		set => _notSupportedResultMessages = CheckDuplicate(value, nameof(NotSupportedResultMessages));
+		set => SetMessageTypes(ref _notSupportedResultMessages, value);
 	}
 
 	private readonly CachedSynchronizedSet<MessageTypeInfo> _possibleSupportedMessages = [];

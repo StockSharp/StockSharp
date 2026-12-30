@@ -212,14 +212,60 @@ public static class IMessageAdapterAsyncExtensions
 			{
 				try
 				{
-					var unsub = subscription.TypedClone();
-					unsub.IsSubscribe = false;
-					unsub.OriginalTransactionId = subId;
-					unsub.TransactionId = adapter.TransactionIdGenerator.GetNextId();
-					_ = adapter.SendInMessageAsync((Message)unsub, CancellationToken.None);
+					await SendUnsubscribeAsync(adapter, CreateUnsubscribe(adapter, subscription, subId), null);
 				}
-				catch { /* ignore */ }
+				catch
+				{
+					// A custom request may not support cloning. Keep the original cancellation.
+				}
 			}
+		}
+	}
+
+	private static ISubscriptionMessage CreateUnsubscribe(IMessageAdapter adapter, ISubscriptionMessage subscription, long subId)
+	{
+		var unsub = subscription.TypedClone();
+		unsub.IsSubscribe = false;
+		unsub.OriginalTransactionId = subId;
+		unsub.TransactionId = adapter.TransactionIdGenerator.GetNextId();
+		return unsub;
+	}
+
+	private static void ObserveFault(Task task)
+	{
+		if (task.IsCompleted)
+		{
+			_ = task.Exception;
+			return;
+		}
+
+		_ = task.ContinueWith(
+			static completed => _ = completed.Exception,
+			CancellationToken.None,
+			TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+			TaskScheduler.Default);
+	}
+
+	private static async ValueTask SendUnsubscribeAsync(IMessageAdapter adapter, ISubscriptionMessage unsub, Task response)
+	{
+		// Disposal can close the transport as soon as the caller gets control back. Bound
+		// the wait, while allowing a slow adapter to finish the write even after timeout.
+		using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+		Task send = null;
+		try
+		{
+			send = adapter.SendInMessageAsync((Message)unsub, CancellationToken.None).AsTask();
+			await send.WithCancellation(timeout.Token);
+			if (response != null)
+				await response.WithCancellation(timeout.Token);
+		}
+		catch (OperationCanceledException) when (timeout.IsCancellationRequested && send != null)
+		{
+			ObserveFault(send);
+		}
+		catch
+		{
+			// A failed cleanup on a disconnected transport must preserve the caller's cancellation.
 		}
 	}
 
@@ -285,74 +331,13 @@ public static class IMessageAdapterAsyncExtensions
 
 		using var ctr = cancellationToken.Register(() => cancelledTcs.TrySetResult(true));
 
-		static void ObserveFault(Task task)
-		{
-			if (task.IsCompleted)
-			{
-				_ = task.Exception;
-				return;
-			}
-
-			_ = task.ContinueWith(
-				static completed => _ = completed.Exception,
-				CancellationToken.None,
-				TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
-				TaskScheduler.Default);
-		}
-
-		ISubscriptionMessage CreateUnsubscribe()
-		{
-			var unsub = subscription.TypedClone();
-
-			unsub.IsSubscribe = false;
-			unsub.OriginalTransactionId = subId;
-			unsub.TransactionId = adapter.TransactionIdGenerator.GetNextId();
-			return unsub;
-		}
-
-		async ValueTask SendUnsubscribeAsync(ISubscriptionMessage unsub, bool waitForResponse)
-		{
-			try
-			{
-				Interlocked.Exchange(ref unsubTransId, unsub.TransactionId);
-
-				using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
-				// The caller token is already cancelled and the one-second limit only bounds
-				// our wait. Do not cancel the actual cleanup send: a slow but valid adapter
-				// must still be allowed to remove the subscription after we return.
-				var sendTask = adapter.SendInMessageAsync((Message)unsub, CancellationToken.None).AsTask();
-
-				try
-				{
-					await sendTask.WithCancellation(timeoutCts.Token);
-
-					if (waitForResponse)
-						await unsubTcs.Task.WithCancellation(timeoutCts.Token);
-				}
-				catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested)
-				{
-					ObserveFault(sendTask);
-
-					// Cancellation cleanup is best effort and bounded so a broken adapter cannot
-					// hold the caller (and a test host) indefinitely.
-				}
-				catch
-				{
-					// The subscription is already being cancelled. Do not replace the original
-					// cancellation with an unsubscribe failure.
-				}
-			}
-			catch
-			{
-				// Cancellation cleanup is best effort.
-			}
-		}
-
 		async ValueTask UnsubscribeAsync()
 		{
 			try
 			{
-				await SendUnsubscribeAsync(CreateUnsubscribe(), true);
+				var unsub = CreateUnsubscribe(adapter, subscription, subId);
+				Interlocked.Exchange(ref unsubTransId, unsub.TransactionId);
+				await SendUnsubscribeAsync(adapter, unsub, unsubTcs.Task);
 			}
 			catch
 			{
@@ -369,7 +354,7 @@ public static class IMessageAdapterAsyncExtensions
 			{
 				// Capture the request before returning control to the caller, who may reuse
 				// or mutate the original subscription after cancellation completes.
-				unsub = CreateUnsubscribe();
+				unsub = CreateUnsubscribe(adapter, subscription, subId);
 			}
 			catch
 			{
@@ -391,7 +376,7 @@ public static class IMessageAdapterAsyncExtensions
 
 				// The public operation has already completed and detached OnOut, therefore
 				// only bound the transport send; do not wait for an acknowledgement here.
-				await SendUnsubscribeAsync(unsub, false);
+				await SendUnsubscribeAsync(adapter, unsub, null);
 			}
 
 			_ = CleanupAsync();

@@ -359,6 +359,33 @@ public class MessageAdapterTests : BaseTestClass
 		adapter.SupportedInMessages.Count().AssertEqual(2, "a list without repeats is taken as it is");
 	}
 
+	[TestMethod]
+	[DataRow(true)]
+	[DataRow(false)]
+	public void MessageTypesChanged_ExposesTheReplacementToObservers(bool incoming)
+	{
+		using var adapter = new TestAdapter();
+		var property = incoming ? nameof(adapter.SupportedInMessages) : nameof(adapter.NotSupportedResultMessages);
+		var snapshots = new List<MessageTypes[]>();
+		((System.ComponentModel.INotifyPropertyChanged)adapter).PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName == property)
+				snapshots.Add((incoming ? adapter.SupportedInMessages : adapter.NotSupportedResultMessages).ToArray());
+		};
+
+		void Replace(MessageTypes[] types)
+		{
+			if (incoming)
+				adapter.SupportedInMessages = types;
+			else
+				adapter.NotSupportedResultMessages = types;
+		}
+
+		Replace([MessageTypes.SecurityLookup]);
+		Throws<ArgumentException>(() => Replace([MessageTypes.Connect, MessageTypes.Connect]));
+		AreEqual(new[] { MessageTypes.SecurityLookup }, snapshots.Single());
+	}
+
 	/// <summary>
 	/// When handling a message fails, the caller is told about that one request instead of being left
 	/// waiting: the failure comes back as a refusal naming the request that failed.
