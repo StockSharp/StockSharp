@@ -12,51 +12,92 @@ public partial class DiagramStrategyRoundTripTests
 	#region Candle strategies
 
 	/// <summary>Enter on strong upward trends and close on a reversal or the session cutoff.</summary>
+	/// <param name="immediate">Deliver each five-minute bar on its last minute instead of the next one.</param>
 	[TestMethod]
-	public Task ReplayTrendWithAdxFilter()
-		=> CheckStockDiagramAsync("Trend",
+	[DataRow(true)]
+	[DataRow(false)]
+	public Task ReplayTrendWithAdxFilter(bool immediate)
+		=> CheckStockDiagramAsync("Trend", immediate,
+		[
+			(8, 55, Buy, 324.87m), (9, 0, Sell, 324.78m), (9, 25, Buy, 327.17m), (10, 15, Sell, 325.78m),
+			(10, 40, Buy, 327.09m), (10, 55, Sell, 326.19m), (14, 40, Buy, 324.18m), (16, 30, Sell, 325.33m),
+			(16, 35, Buy, 325.21m), (16, 45, Sell, 325.36m), (16, 50, Buy, 325.89m), (17, 50, Sell, 325.98m),
+			(17, 55, Buy, 326.12m), (18, 0, Sell, 325.78m),
+		],
+		[
 			(8, 56, Buy, 324.60m), (9, 1, Sell, 324.44m), (9, 26, Buy, 327.30m), (10, 16, Sell, 325.58m),
 			(10, 41, Buy, 326.88m), (10, 56, Sell, 326.30m), (14, 41, Buy, 323.85m), (16, 31, Sell, 325.36m),
 			(16, 36, Buy, 325.27m), (16, 46, Sell, 325.48m), (16, 51, Buy, 325.94m), (17, 51, Sell, 325.99m),
-			(17, 56, Buy, 326.01m), (18, 1, Sell, 325.65m));
+			(17, 56, Buy, 326.01m), (18, 1, Sell, 325.65m),
+		]);
 
 	/// <summary>Buy below the lower band with low RSI and close above the moving average.</summary>
+	/// <param name="immediate">Deliver each five-minute bar on its last minute instead of the next one.</param>
 	[TestMethod]
-	public Task ReplayBollingerBandsWithRsiFilter()
-		=> CheckStockDiagramAsync("BollingerBands",
-			(11, 46, Buy, 324.62m), (13, 51, Sell, 322.74m), (14, 6, Buy, 321.01m), (14, 41, Sell, 323.83m));
+	[DataRow(true)]
+	[DataRow(false)]
+	public Task ReplayBollingerBandsWithRsiFilter(bool immediate)
+		=> CheckStockDiagramAsync("BollingerBands", immediate,
+		[
+			(11, 45, Buy, 324.80m), (13, 50, Sell, 323.14m), (14, 5, Buy, 320.82m), (14, 40, Sell, 324.16m),
+		],
+		[
+			(11, 46, Buy, 324.62m), (13, 51, Sell, 322.74m), (14, 6, Buy, 321.01m), (14, 41, Sell, 323.83m),
+		]);
 
 	/// <summary>Compute the breakout levels without including the current candle.</summary>
+	/// <param name="immediate">Deliver each five-minute bar on its last minute instead of the next one.</param>
 	[TestMethod]
-	public Task ReplayBreakoutOfPreviousCandleChannel()
-		=> CheckStockDiagramAsync("Channel",
+	[DataRow(true)]
+	[DataRow(false)]
+	public Task ReplayBreakoutOfPreviousCandleChannel(bool immediate)
+		=> CheckStockDiagramAsync("Channel", immediate,
+		[
+			(9, 25, Buy, 327.17m), (10, 15, Sell, 325.78m), (14, 40, Buy, 324.18m),
+			(16, 30, Sell, 325.33m), (17, 30, Buy, 326.34m), (18, 0, Sell, 325.78m),
+		],
+		[
 			(9, 26, Buy, 327.30m), (10, 16, Sell, 325.58m), (14, 41, Buy, 323.85m),
-			(16, 31, Sell, 325.36m), (17, 31, Buy, 326.43m), (18, 1, Sell, 325.65m));
+			(16, 31, Sell, 325.36m), (17, 31, Buy, 326.43m), (18, 1, Sell, 325.65m),
+		]);
 
 	/// <summary>Place a sell only on a buy fill and cancel the unmatched buy at the cutoff.</summary>
+	/// <param name="immediate">Deliver each five-minute bar on its last minute instead of the next one.</param>
 	[TestMethod]
-	public async Task ReplayGridWithMatchedExitsAndMassCancellation()
+	[DataRow(true)]
+	[DataRow(false)]
+	public async Task ReplayGridWithMatchedExitsAndMassCancellation(bool immediate)
 	{
-		var orders = await CheckStockDiagramAsync("Grid",
+		// The 07:10 minute trades below 326. Only the grid placed at 07:10 catches that crossing.
+		var orders = await CheckStockDiagramAsync("Grid", immediate,
+		[
+			(7, 11, Buy, 326), (7, 13, Sell, 327), (7, 35, Buy, 325),
+			(7, 54, Buy, 324), (8, 24, Sell, 325), (8, 32, Sell, 326),
+		],
+		[
 			(7, 32, Buy, 326), (7, 35, Buy, 325), (7, 54, Buy, 324),
-			(8, 24, Sell, 325), (8, 32, Sell, 326), (9, 25, Sell, 327));
+			(8, 24, Sell, 325), (8, 32, Sell, 326), (9, 25, Sell, 327),
+		]);
 
 		AreEqual(7, orders.Length);
 		var cancelled = orders.Single(o => o.Balance > 0);
 		AreEqual(Buy, cancelled.Side);
 		AreEqual(300m, cancelled.Price);
 		AreEqual(1m, cancelled.Balance);
-		AreEqual(new DateTime(2021, 12, 2, 16, 6, 0, DateTimeKind.Utc), cancelled.CancelledTime);
+		AreEqual(new DateTime(2021, 12, 2, 16, immediate ? 5 : 6, 0, DateTimeKind.Utc), cancelled.CancelledTime);
 	}
 
-	// Reference fills from the 2 December SBER session, in UTC. Each chart builds five-minute
-	// candles from the one-minute history in the test resources.
-	private async Task<Order[]> CheckStockDiagramAsync(string name, params (int Hour, int Minute, Sides Side, decimal Price)[] expected)
+	// Market fills use the last minute of the five-minute bar or the following minute in delayed mode.
+	// The SBER minute close is the ask, with the bid two ticks below it. All times are UTC.
+	private async Task<Order[]> CheckStockDiagramAsync(string name, bool immediate,
+		(int Hour, int Minute, Sides Side, decimal Price)[] onClose,
+		(int Hour, int Minute, Sides Side, decimal Price)[] onNextMinute)
 	{
 		var date = new DateTime(2021, 12, 2, 0, 0, 0, DateTimeKind.Utc);
 		var stock = Stock("SBER@MICEX");
-		var (trades, orders) = await ReplayDiagramAsync(name, Helper.GetResourceStorage(), date, date.AddDays(1), [stock]);
+		var (trades, orders) = await ReplayDiagramAsync(name, Helper.GetResourceStorage(), date, date.AddDays(1), [stock], immediate);
 
+		var expected = immediate ? onClose : onNextMinute;
 		AreEqual(expected.Length, trades.Length,
 			string.Join(", ", trades.Select(t => $"{t.Trade.ServerTime:HH:mm:ss} {t.Order.Side} {t.Trade.Volume}@{t.Trade.Price}")));
 		for (var i = 0; i < trades.Length; i++)
@@ -83,7 +124,7 @@ public partial class DiagramStrategyRoundTripTests
 		var sber = Stock("SBER@MICEX");
 		var gazp = Stock("GAZP@TQBR");
 		var storage = await SpreadHistoryAsync(sber, gazp, delayed);
-		var (trades, orders) = await ReplayDiagramAsync("Spread", storage, _session.Date, _session.AddMinutes(2), [sber, gazp]);
+		var (trades, orders) = await ReplayDiagramAsync("Spread", storage, _session.Date, _session.AddMinutes(2), [sber, gazp], immediate: true);
 		AreEqual(4, orders.Length);
 		AreEqual(4, trades.Length);
 
@@ -272,7 +313,7 @@ public partial class DiagramStrategyRoundTripTests
 		await storage.GetLevel1MessageStorage(future.ToSecurityId()).SaveAsync(
 			[FuturePrice(_session, 109960), FuturePrice(change, 110010)], CancellationToken);
 
-		return await ReplayDiagramAsync("Straddle", storage, _session.Date, change.AddMinutes(1), [future, call, put], configure);
+		return await ReplayDiagramAsync("Straddle", storage, _session.Date, change.AddMinutes(1), [future, call, put], immediate: true, configure);
 	}
 
 	#endregion
@@ -323,12 +364,16 @@ public partial class DiagramStrategyRoundTripTests
 	}
 
 	private async Task<(MyTrade[] Trades, Order[] Orders)> ReplayDiagramAsync(string name, IStorageRegistry storage,
-		DateTime start, DateTime stop, Security[] securities, Action<ICompositionModel> configure = null)
+		DateTime start, DateTime stop, Security[] securities, bool immediate, Action<ICompositionModel> configure = null)
 	{
 		var restored = await LoadScenarioAsync(name, securities, configure);
 		var portfolio = Portfolio.CreateSimulator();
 		using var connector = BacktestingTests.CreateDeterministicConnector(new CollectionSecurityProvider(securities),
 			new CollectionPortfolioProvider([portfolio]), storage, start, stop);
+
+		if (!immediate)
+			connector.Adapter.SendFinishedCandlesImmediatelly = false;
+
 		connector.EmulationAdapter.Settings.MatchOnTouch = false;
 		((MarketEmulator)connector.EmulationAdapter.Emulator).RandomProvider = new DefaultEmulationRandomizer(42);
 
