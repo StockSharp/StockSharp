@@ -685,6 +685,64 @@ public class StopOrderManagerTests : BaseTestClass
 	}
 
 	[TestMethod]
+	[DataRow(Sides.Sell)]
+	[DataRow(Sides.Buy)]
+	public void TrailingStopWithoutInitialLevelReportsTheFirstMarketLevel(Sides side)
+	{
+		var id = CreateSecId();
+		var now = DateTime.UtcNow;
+		var engine = new MatchingEngineAdapter();
+		var messages = new List<Message>();
+		engine.ProcessOrderRegister(new()
+		{
+			TransactionId = 1,
+			SecurityId = id,
+			PortfolioName = "test",
+			Side = side,
+			OrderType = OrderTypes.Conditional,
+			Volume = 1m,
+			LocalTime = now,
+			Condition = new StopOrderCondition { IsTrailing = true, TrailingOffset = 5m },
+		}, messages);
+
+		var accepted = messages.OfType<ExecutionMessage>().Single();
+		AreEqual(OrderStates.Active, accepted.OrderState);
+		IsNull(((IStopLossOrderCondition)accepted.Condition).ActivationPrice);
+
+		messages.Clear();
+		engine.CheckStopOrders(id, 107m, now.AddSeconds(1), messages);
+		engine.CheckStopOrders(id, 107m, now.AddSeconds(2), messages);
+		var moved = messages.OfType<ExecutionMessage>().Single();
+		AreEqual(accepted.OrderId, moved.OrderId);
+		AreEqual(side == Sides.Sell ? 102m : 112m, ((IStopLossOrderCondition)moved.Condition).ActivationPrice);
+		IsNull(((IStopLossOrderCondition)accepted.Condition).ActivationPrice);
+	}
+
+	[TestMethod]
+	public void TrailingStopPublishesOnlyNewLevelsWithStableOrderIdentity()
+	{
+		var id = CreateSecId();
+		var condition = new StopOrderCondition { ActivationPrice = 95m, IsTrailing = true, TrailingOffset = 5m };
+		var engine = RegisterStop(id, Sides.Sell, condition);
+		var now = DateTime.UtcNow;
+		var messages = new List<Message>();
+
+		engine.CheckStopOrders(id, 107m, now, messages);
+		engine.CheckStopOrders(id, 106m, now.AddSeconds(1), messages);
+		engine.CheckStopOrders(id, 108m, now.AddSeconds(2), messages);
+
+		var updates = messages.OfType<ExecutionMessage>().ToArray();
+		AreEqual(2, updates.Length);
+		AreEqual(1L, updates[0].OriginalTransactionId);
+		IsTrue(updates[0].OrderId.HasValue);
+		AreEqual(updates[0].OrderId, updates[1].OrderId);
+		AreEqual(OrderStates.Active, updates[1].OrderState);
+		AreEqual(102m, ((IStopLossOrderCondition)updates[0].Condition).ActivationPrice);
+		AreEqual(103m, ((IStopLossOrderCondition)updates[1].Condition).ActivationPrice);
+		AreEqual(95m, condition.ActivationPrice);
+	}
+
+	[TestMethod]
 	public void RegisteredPercentTrailingOffset_TrailsByPercentOfWatermark()
 	{
 		// A percent trailing offset registered on the condition must still be a percent once the stop

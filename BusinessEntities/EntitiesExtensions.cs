@@ -10,6 +10,28 @@ using Ecng.Reflection;
 /// </summary>
 public static partial class EntitiesExtensions
 {
+	/// <summary>Price of an order on a price scale. An unfilled market order has no price.</summary>
+	/// <param name="order">Order to display.</param>
+	/// <returns>The trigger, average execution price or regular order price.</returns>
+	public static decimal? GetDisplayPrice(this Order order)
+	{
+		ArgumentNullException.ThrowIfNull(order);
+
+		if (order.Type == OrderTypes.Market)
+			return order.AveragePrice?.DefaultAsNull();
+
+		if (order.Type != OrderTypes.Conditional)
+			return order.Price;
+
+		// A percentage is not a price until the venue returns an absolute level.
+		if (order.Condition is IPercentStopOrderCondition { IsActivationPricePercent: true })
+			return order.Price.DefaultAsNull();
+
+		return (order.Condition as IStopLossOrderCondition)?.ActivationPrice?.DefaultAsNull()
+			?? (order.Condition as ITakeProfitOrderCondition)?.ActivationPrice?.DefaultAsNull()
+			?? order.Price.DefaultAsNull();
+	}
+
 	/// <summary>
 	/// To create from <see cref="int"/> the pips values.
 	/// </summary>

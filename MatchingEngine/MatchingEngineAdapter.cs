@@ -13,7 +13,7 @@ public class MatchingEngineAdapter : IMessageTransport
 {
 	private readonly Dictionary<SecurityId, SecurityState> _securityStates = [];
 	private readonly EmulatedPortfolioManager _portfolioManager = new();
-	private readonly IStopOrderManager _stopOrderManager = new StopOrderManager();
+	private readonly StopOrderManager _stopOrderManager = new();
 
 	// The floating profit each position was last reported with; a position is reported again only when it moves.
 	private readonly Dictionary<PositionInfo, decimal> _reportedUnrealizedPnL = [];
@@ -1360,24 +1360,43 @@ public class MatchingEngineAdapter : IMessageTransport
 
 	private void RegisterStopOrder(OrderRegisterMessage regMsg, StopOrderInfo info, List<Message> results)
 	{
+		info.OrderId = OrderIdGenerator.GetNextId();
+		info.Condition = regMsg.Condition.Clone();
 		_stopOrderManager.Register(info);
+		// A trailing order can be accepted before its first price establishes a watermark.
+		var level = info.IsTrailing && info.BestSeenPrice is null ? (decimal?)null : info.StopPrice;
+		results.Add(ReportStop(info, level, regMsg.LocalTime));
+	}
 
-		results.Add(new ExecutionMessage
+	private static ExecutionMessage ReportStop(StopOrderInfo info, decimal? level, DateTime time)
+	{
+		// Reports are snapshots. A later move must not change the previous tick's stop.
+		var condition = info.Condition.Clone();
+		if (info.InvertTrigger)
+			((ITakeProfitOrderCondition)condition).ActivationPrice = level;
+		else
+			((IStopLossOrderCondition)condition).ActivationPrice = level;
+
+		if (condition is IPercentStopOrderCondition percent)
+			percent.IsActivationPricePercent = false;
+
+		return new()
 		{
 			DataTypeEx = DataType.Transactions,
 			HasOrderInfo = true,
-			SecurityId = regMsg.SecurityId,
-			LocalTime = regMsg.LocalTime,
-			ServerTime = regMsg.LocalTime,
-			OriginalTransactionId = regMsg.TransactionId,
-			OrderId = OrderIdGenerator.GetNextId(),
+			SecurityId = info.SecurityId,
+			LocalTime = time,
+			ServerTime = time,
+			OriginalTransactionId = info.TransactionId,
+			OrderId = info.OrderId,
 			OrderState = OrderStates.Active,
 			OrderType = OrderTypes.Conditional,
-			PortfolioName = regMsg.PortfolioName,
-			Side = regMsg.Side,
-			OrderVolume = regMsg.Volume,
-			Balance = regMsg.Volume,
-		});
+			Condition = condition,
+			PortfolioName = info.PortfolioName,
+			Side = info.Side,
+			OrderVolume = info.Volume,
+			Balance = info.Volume,
+		};
 	}
 
 	/// <summary>
@@ -1393,7 +1412,13 @@ public class MatchingEngineAdapter : IMessageTransport
 		// same stream that later reaches it.
 		GetSecurityState(securityId).ProcessTradePrice(price);
 
-		var triggers = _stopOrderManager.CheckPrice(securityId, price, time);
+		var triggers = _stopOrderManager.CheckPrice(securityId, price, time, out var moved);
+
+		if (moved != null)
+		{
+			foreach (var (info, level) in moved)
+				results.Add(ReportStop(info, level, time));
+		}
 
 		foreach (var trigger in triggers)
 		{

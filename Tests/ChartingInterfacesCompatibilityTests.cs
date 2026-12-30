@@ -344,6 +344,48 @@ public class ChartingInterfacesCompatibilityTests : BaseTestClass
 	}
 
 	[TestMethod]
+	public void MarketOrderAppearsOnlyWhenAnExecutionPriceIsKnown()
+	{
+		var recorder = new RecordingDrawDataItem();
+		IChartDrawDataItem item = recorder;
+		var element = Mock.Of<IChartOrderElement>();
+		var order = CreateOrder(OrderStates.Active);
+		order.Type = OrderTypes.Market;
+		order.Price = 0m;
+		order.AveragePrice = 0m;
+		item.Add(element, order);
+		IsNull(recorder.Call);
+
+		order.AveragePrice = 101.5m;
+		item.Add(element, order);
+		AreEqual(RecordingDrawDataItem.OrderCall, recorder.Call);
+		AreEqual(101.5m, recorder.Price);
+	}
+
+	[TestMethod]
+	public void TrailingStopAppearsOnlyWhenTheTriggerIsKnown()
+	{
+		var recorder = new RecordingDrawDataItem();
+		IChartDrawDataItem item = recorder;
+		var element = Mock.Of<IChartOrderElement>();
+		var order = CreateOrder(OrderStates.Active);
+		order.Type = OrderTypes.Conditional;
+		order.Price = 0m;
+		var condition = new StopOrderCondition { IsTrailing = true, TrailingOffset = 5m };
+		order.Condition = condition;
+		item.Add(element, order);
+		IsNull(recorder.Call);
+		condition.ActivationPrice = 0m;
+		item.Add(element, order);
+		IsNull(recorder.Call);
+
+		condition.ActivationPrice = 102m;
+		item.Add(element, order);
+		AreEqual(RecordingDrawDataItem.OrderCall, recorder.Call);
+		AreEqual(102m, recorder.Price);
+	}
+
+	[TestMethod]
 	public void AddByElementTypeMarksFailedOrderWithFailedText()
 	{
 		var recorder = new RecordingDrawDataItem();

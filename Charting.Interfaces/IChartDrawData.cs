@@ -54,6 +54,11 @@ public interface IChartDrawData
 		/// <returns><see cref="IChartDrawDataItem"/> instance.</returns>
 		IChartDrawDataItem Add(IChartOrderElement element, long orderId, string orderStringId, Sides side, decimal price, decimal volume, string errorMessage = null);
 
+		/// <summary>Add an order report with its state and unfilled balance to the order history.</summary>
+		/// <remarks>Renderers without historical status support receive the original marker.</remarks>
+		IChartDrawDataItem Add(IChartOrderElement element, long orderId, string orderStringId, Sides side, decimal price, decimal volume, string errorMessage, OrderStates state, decimal balance)
+			=> Add(element, orderId, orderStringId, side, price, volume, errorMessage);
+
 		/// <summary>
 		/// Put the trade data.
 		/// </summary>

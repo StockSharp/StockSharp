@@ -137,6 +137,9 @@ public class EntityCache(ILogReceiver logReceiver, IExchangeInfoProvider exchang
 					order.MatchedTime ??= message.ServerTime;
 			}
 
+			if (!isDone && message.Condition != null)
+				order.Condition = message.Condition;
+
 			if (!isDone && message.OrderPrice != 0)
 				order.Price = message.OrderPrice;
 
@@ -178,8 +181,12 @@ public class EntityCache(ILogReceiver logReceiver, IExchangeInfoProvider exchang
 				}
 			}
 
-			if (message.AveragePrice != default)
-				order.AveragePrice = message.AveragePrice;
+			if (message.AveragePrice?.DefaultAsNull() is decimal averagePrice)
+			{
+				// The venue accounts for fills received before the current connection as well.
+				_parent._ordersAvgPrices.Remove(order);
+				order.AveragePrice = averagePrice;
+			}
 
 			if (message.Yield != default)
 				order.Yield = message.Yield;
@@ -332,6 +339,7 @@ public class EntityCache(ILogReceiver logReceiver, IExchangeInfoProvider exchang
 		_newsWithoutId.Clear();
 
 		_myTrades.Clear();
+		_ordersAvgPrices.Clear();
 
 		_orderStatusTransactions.Clear();
 		_massCancelationTransactions.Clear();
@@ -935,23 +943,13 @@ public class EntityCache(ILogReceiver logReceiver, IExchangeInfoProvider exchang
 
 			_myTrades.Add(t);
 
-			if (order.AveragePrice is null)
+			// An existing accumulator means the average is ours and needs every subsequent fill.
+			if (_ordersAvgPrices.TryGetValue(order, out var totals) || order.AveragePrice is null or 0m)
 			{
-				var weightedPrice = trade.Price * trade.Volume;
-
-				if (_ordersAvgPrices.TryGetValue(order, out var t1))
-				{
-					t1.totalVolume += trade.Volume;
-					t1.weightedPriceSum += weightedPrice;
-					
-					_ordersAvgPrices[order] = t1;
-				}
-				else
-				{
-					_ordersAvgPrices.Add(order, t1 = new(trade.Volume, weightedPrice));
-				}
-
-				order.AveragePrice = t1.weightedPriceSum / t1.totalVolume;
+				totals.totalVolume += trade.Volume;
+				totals.weightedPriceSum += trade.Price * trade.Volume;
+				_ordersAvgPrices[order] = totals;
+				order.AveragePrice = totals.weightedPriceSum / totals.totalVolume;
 			}
 
 			return t;

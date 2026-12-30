@@ -75,7 +75,11 @@ public class StopOrderManager : IStopOrderManager
 
 	/// <inheritdoc />
 	public IReadOnlyList<StopOrderTrigger> CheckPrice(SecurityId securityId, decimal price, DateTime time)
+		=> CheckPrice(securityId, price, time, out _);
+
+	internal IReadOnlyList<StopOrderTrigger> CheckPrice(SecurityId securityId, decimal price, DateTime time, out List<(StopOrderInfo info, decimal price)> moved)
 	{
+		moved = null;
 		using (_sync.EnterScope())
 		{
 			if (!_bySecurityId.TryGetValue(securityId, out var list) || list.Count == 0)
@@ -93,11 +97,17 @@ public class StopOrderManager : IStopOrderManager
 					continue;
 				}
 
+				var previous = info.StopPrice;
 				if (info.IsTrailing)
 					UpdateTrailing(info, price);
 
 				if (!IsTriggered(info, price))
+				{
+					if (info.StopPrice != previous && info.Condition != null)
+						(moved ??= []).Add((info, info.StopPrice));
+
 					continue;
+				}
 
 				triggered ??= [];
 				triggered.Add(new(info, price, CreateResultingOrder(info, time)));

@@ -243,7 +243,8 @@ public static class IChartExtensions
 		if (errorMessage.IsEmpty() && order.State == OrderStates.Failed)
 			errorMessage = LocalizedStrings.Failed;
 
-		return item.Add(element, order.TransactionId, null, order.Side, order.Price, order.Volume, errorMessage);
+		var price = order.GetDisplayPrice();
+		return price is null ? item : item.Add(element, order.TransactionId, null, order.Side, price.Value, order.Volume, errorMessage, order.State, order.Balance);
 	}
 
 	/// <summary>

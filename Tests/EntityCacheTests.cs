@@ -203,6 +203,49 @@ public class EntityCacheTests : BaseTestClass
 	}
 
 	[TestMethod]
+	public void PendingPercentageStopHasNoAbsoluteDisplayPrice()
+	{
+		var order = CreateOrder();
+		order.Type = OrderTypes.Conditional;
+		order.Price = 0m;
+		order.Condition = new MatchingEngine.StopOrderCondition { ActivationPrice = 5m, IsActivationPricePercent = true };
+
+		IsNull(order.GetDisplayPrice());
+		order.Price = 95m;
+		order.GetDisplayPrice().AssertEqual(95m);
+	}
+
+	[TestMethod]
+	public void TrailingStopUpdateMovesTheDisplayedLevelAndKeepsItAfterCancellation()
+	{
+		var order = CreateOrder();
+		order.Type = OrderTypes.Conditional;
+		order.Condition = new MatchingEngine.StopOrderCondition { ActivationPrice = 95m, IsTrailing = true };
+		_cache.AddOrderByRegistrationId(order);
+
+		void Update(OrderStates state, decimal? level)
+		{
+			var message = new ExecutionMessage
+			{
+				DataTypeEx = DataType.Transactions,
+				SecurityId = _security.ToSecurityId(),
+				OrderType = OrderTypes.Conditional,
+				OrderState = state,
+				Condition = level is null ? null : new MatchingEngine.StopOrderCondition { ActivationPrice = level, IsTrailing = true },
+				ServerTime = DateTime.UtcNow,
+				LocalTime = DateTime.UtcNow,
+			};
+			_cache.ProcessOrderMessage(order, _security, message, order.TransactionId, _ => order.Portfolio).ToArray();
+		}
+
+		Update(OrderStates.Active, 102m);
+		order.GetDisplayPrice().AssertEqual(102m);
+		Update(OrderStates.Done, null);
+		Update(OrderStates.Active, 105m);
+		order.GetDisplayPrice().AssertEqual(102m);
+	}
+
+	[TestMethod]
 	public void ProcessOrderMessage_DoneThenActive_IgnoresStateRegression()
 	{
 		var order = CreateOrder();
@@ -806,7 +849,53 @@ public class EntityCacheTests : BaseTestClass
 		snapshot[0].SecurityId.AssertEqual(_security.ToSecurityId());
 	}
 
-	private void AddOwnTrade(Order order, long tradeId)
+	[TestMethod]
+	public void MarketOrderAverageUsesEveryDistinctFill()
+	{
+		var order = CreateOrder();
+		order.Type = OrderTypes.Market;
+		order.Price = 0;
+		AddOwnTrade(order, 101, 100m, 1.5m);
+		order.AveragePrice.AssertEqual(100m);
+		AddOwnTrade(order, 102, 106m, 0.5m);
+		AddOwnTrade(order, 102, 106m, 0.5m);
+		order.AveragePrice.AssertEqual(101.5m);
+		order.Price.AssertEqual(0m);
+	}
+
+	[TestMethod]
+	public void ZeroAverageDoesNotSuppressOrOverwriteTheAverageOfFills()
+	{
+		var order = CreateOrder();
+		order.Type = OrderTypes.Market;
+		order.AveragePrice = 0m;
+		_cache.AddOrderByRegistrationId(order);
+		AddOwnTrade(order, 101, 100m);
+		AreEqual(100m, order.AveragePrice);
+
+		_cache.ProcessOrderMessage(order, _security, new ExecutionMessage
+		{
+			DataTypeEx = DataType.Transactions,
+			SecurityId = _security.ToSecurityId(),
+			OrderState = OrderStates.Active,
+			AveragePrice = 0m,
+			ServerTime = DateTime.UtcNow,
+		}, order.TransactionId, _ => order.Portfolio).ToArray();
+		AreEqual(100m, order.AveragePrice);
+		AddOwnTrade(order, 102, 106m);
+		AreEqual(103m, order.AveragePrice);
+	}
+
+	[TestMethod]
+	public void SuppliedAverageTakesPrecedenceOverLocalFills()
+	{
+		var order = CreateOrder();
+		order.AveragePrice = 123m;
+		AddOwnTrade(order, 101, 112m);
+		order.AveragePrice.AssertEqual(123m);
+	}
+
+	private void AddOwnTrade(Order order, long tradeId, decimal? price = null, decimal volume = 1m)
 	{
 		_cache.ProcessOwnTradeMessage(order, _security, new ExecutionMessage
 		{
@@ -814,8 +903,8 @@ public class EntityCacheTests : BaseTestClass
 			SecurityId = _security.ToSecurityId(),
 			OriginalTransactionId = order.TransactionId,
 			TradeId = tradeId,
-			TradePrice = order.Price,
-			TradeVolume = 1m,
+			TradePrice = price ?? order.Price,
+			TradeVolume = volume,
 			ServerTime = DateTime.UtcNow,
 			LocalTime = DateTime.UtcNow,
 		}, order.TransactionId);

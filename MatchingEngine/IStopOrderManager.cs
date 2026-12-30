@@ -5,6 +5,9 @@ namespace StockSharp.MatchingEngine;
 /// </summary>
 public class StopOrderInfo
 {
+	internal long OrderId { get; set; }
+	internal OrderCondition Condition { get; set; }
+
 	/// <summary>
 	/// Transaction ID.
 	/// </summary>
