@@ -158,6 +158,8 @@ public class Level1BinarySnapshotSerializer : ISnapshotSerializer<SecurityId, Le
 				case Level1Fields.MedianPrice:
 				case Level1Fields.HighPrice52Week:
 				case Level1Fields.LowPrice52Week:
+				case Level1Fields.MinStopDistance:
+				case Level1Fields.FreezeDistance:
 					writer.WriteByte((byte)TypeCode.Decimal);
 					writer.WriteDecimal((decimal)change.Value);
 					break;

@@ -1661,6 +1661,59 @@ public class ProtectionTests : BaseTestClass
 		AreEqual(isBound ? 2 : 0, callbacks);
 	}
 
+	/// <summary>Raw Level1 consumers need partial updates even when no trade is reported.</summary>
+	[TestMethod]
+	[Timeout(10_000, CooperativeCancellation = true)]
+	public async Task RawLevel1ReceivesEveryChangeWithoutInventingATrade()
+	{
+		var security = CreateProtectionSecurity("PARTIAL_LEVEL1");
+		var portfolio = new Portfolio { Name = "partial" };
+		var time = new DateTime(2024, 1, 1, 10, 0, 0, DateTimeKind.Utc);
+		var orders = new List<Order>();
+		var connector = new Mock<IConnector>();
+		connector.Setup(c => c.TransactionIdGenerator).Returns(new IncrementalIdGenerator());
+		connector.Setup(c => c.RegisterOrder(It.IsAny<Order>())).Callback<Order>(orders.Add);
+		using var strategy = new HighLevelBindStrategy { Connector = connector.Object, Security = security, Portfolio = portfolio };
+		strategy.StartProtection(new Unit(), new Unit(5m, UnitTypes.Percent), useMarketOrders: true, isLocalStop: true);
+		await strategy.StartAsync(CancellationToken);
+		await strategy.Engine.OnMessageAsync(new StrategyEngine.StrategyStateMessage(ProcessStates.Started), CancellationToken);
+
+		var updates = new List<Level1ChangeMessage>();
+		var filtered = new List<Level1ChangeMessage>();
+		var trades = new Subscription(DataType.Level1, security);
+		trades.MarketData.BuildField = Level1Fields.LastTradePrice;
+		var raw = strategy.Level1(new Subscription(DataType.Level1, security)).Bind(updates.Add).Start();
+		strategy.Level1(trades).Bind(filtered.Add).Start();
+		var transactions = new Subscription(DataType.Transactions);
+		strategy.Subscriptions.Subscribe(transactions);
+		EnterProtectedLong(strategy, transactions, security, portfolio, 1, 100m, time);
+		var afterEntry = orders.Count;
+
+		void Send(Level1Fields field, decimal value)
+		{
+			time = time.AddSeconds(1);
+			var change = new Level1ChangeMessage
+			{
+				SecurityId = security.ToSecurityId(), ServerTime = time, LocalTime = time,
+				Changes = { [field] = value },
+			};
+			connector.Raise(c => c.Level1Received += null, raw.Subscription, change);
+			connector.Raise(c => c.Level1Received += null, trades, change);
+			AreSame(change, updates.LastOrDefault());
+		}
+
+		Send(Level1Fields.BestBidPrice, 89.99m);
+		Send(Level1Fields.BestAskPrice, 90m);
+		Send(Level1Fields.PriceStep, 0.01m);
+		AreEqual(3, updates.Count);
+		AreEqual(0, filtered.Count);
+		AreEqual(afterEntry, orders.Count);
+		Send(Level1Fields.LastTradePrice, 90m);
+		AreEqual(4, updates.Count);
+		AreSame(updates.Last(), filtered.Single());
+		AreEqual(afterEntry + 1, orders.Count);
+	}
+
 	[TestMethod]
 	[Timeout(10_000)]
 	public async Task HighLevelMultipleBindingsDispatchEachValueOnce()

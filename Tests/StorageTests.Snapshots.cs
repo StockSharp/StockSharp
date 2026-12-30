@@ -16,6 +16,19 @@ partial class StorageTests
 	}
 
 	[TestMethod]
+	public async Task Level1SnapshotPreservesBrokerDistances()
+	{
+		ISnapshotSerializer<SecurityId, Level1ChangeMessage> serializer = new Level1BinarySnapshotSerializer();
+		var message = new Level1ChangeMessage { SecurityId = Helper.CreateSecurityId(), ServerTime = DateTime.UtcNow }
+			.Add(Level1Fields.MinStopDistance, 0m)
+			.Add(Level1Fields.FreezeDistance, 0.0025m);
+		var bytes = await serializer.SerializeAsync(serializer.Version, message, CancellationToken);
+		var restored = await serializer.DeserializeAsync(serializer.Version, bytes, CancellationToken);
+		AreEqual(0m, restored.TryGetDecimal(Level1Fields.MinStopDistance));
+		AreEqual(0.0025m, restored.TryGetDecimal(Level1Fields.FreezeDistance));
+	}
+
+	[TestMethod]
 	public async Task SnapshotWithoutSide()
 	{
 		var secId = Helper.CreateStorageSecurity().ToSecurityId();

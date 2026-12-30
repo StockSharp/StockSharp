@@ -8,6 +8,30 @@ partial class StorageTests
 	[TestMethod]
 	[DataRow(StorageFormats.Binary)]
 	[DataRow(StorageFormats.Csv)]
+	public async Task Level1KeepsStopAndFreezeDistancesSeparate(StorageFormats format)
+	{
+		var id = Helper.CreateSecurityId();
+		var time = new DateTime(2024, 3, 1, 10, 0, 0, DateTimeKind.Utc);
+		var storage = GetStorageRegistry().GetLevel1MessageStorage(id, null, format);
+		var first = new Level1ChangeMessage { SecurityId = id, ServerTime = time }
+			.Add(Level1Fields.MinStopDistance, 0.00015m)
+			.Add(Level1Fields.FreezeDistance, 0.00005m);
+		var second = new Level1ChangeMessage { SecurityId = id, ServerTime = time.AddSeconds(1) }
+			.Add(Level1Fields.FreezeDistance, 0m);
+		await storage.SaveAsync([first, second], CancellationToken);
+
+		var rows = await storage.LoadAsync(time, second.ServerTime).ToArrayAsync(CancellationToken);
+		AreEqual(2, rows.Length);
+		AreEqual(0.00015m, rows[0].TryGetDecimal(Level1Fields.MinStopDistance));
+		AreEqual(0.00005m, rows[0].TryGetDecimal(Level1Fields.FreezeDistance));
+		IsNull(rows[1].TryGetDecimal(Level1Fields.MinStopDistance));
+		AreEqual(0m, rows[1].TryGetDecimal(Level1Fields.FreezeDistance));
+		await storage.DeleteWithCheckAsync(CancellationToken);
+	}
+
+	[TestMethod]
+	[DataRow(StorageFormats.Binary)]
+	[DataRow(StorageFormats.Csv)]
 	public async Task News(StorageFormats format)
 	{
 		var newsStorage = GetStorageRegistry().GetNewsMessageStorage(null, format);

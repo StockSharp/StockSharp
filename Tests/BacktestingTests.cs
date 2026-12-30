@@ -2143,6 +2143,50 @@ public class BacktestingTests : BaseTestClass
 			AreEqual(uninterrupted, await Run(close.AddTicks(1), jump));
 	}
 
+	[TestMethod]
+	[Timeout(30_000, CooperativeCancellation = true)]
+	public async Task StrategyReceivesIndependentStopAndFreezeUpdates()
+	{
+		var start = new DateTime(2026, 1, 2, 10, 0, 0, DateTimeKind.Utc);
+		var security = Helper.CreateSecurity(100);
+		security.PriceStep = 0.00005m;
+		var id = security.ToSecurityId();
+		var portfolio = Helper.CreatePortfolio();
+		var fs = Helper.MemorySystem;
+		var storage = fs.GetStorage(fs.GetSubTemp());
+		Level1ChangeMessage Quote(int second) => new Level1ChangeMessage { ServerTime = start.AddSeconds(second), SecurityId = id }
+			.Add(Level1Fields.BestBidPrice, 1.2300m).Add(Level1Fields.BestAskPrice, 1.2301m);
+		await storage.GetLevel1MessageStorage(id).SaveAsync([
+			Quote(1).Add(Level1Fields.MinStopDistance, 0.00015m).Add(Level1Fields.FreezeDistance, 0.00005m),
+			Quote(2).Add(Level1Fields.FreezeDistance, 0m),
+			Quote(3).Add(Level1Fields.MinStopDistance, 0.00020m),
+		], CancellationToken);
+		await using var connector = CreateDeterministicConnector(new CollectionSecurityProvider([security]),
+			new CollectionPortfolioProvider([portfolio]), storage, start, start.AddMinutes(1));
+		using var strategy = new Strategy { Connector = connector, Security = security, Portfolio = portfolio };
+		var updates = new List<(decimal? Stop, decimal? Freeze)>();
+		var subscription = new Subscription(DataType.Level1, security);
+		strategy.Level1Received += (sub, message) =>
+		{
+			if (sub == subscription)
+				updates.Add((message.TryGetDecimal(Level1Fields.MinStopDistance), message.TryGetDecimal(Level1Fields.FreezeDistance)));
+		};
+
+		var (completed, errors, _) = await RunToTheEndAsync(connector, async () =>
+		{
+			await strategy.StartAsync(CancellationToken);
+			connector.Connect();
+			strategy.Subscribe(subscription);
+			await connector.StartAsync(CancellationToken);
+		});
+		IsTrue(completed);
+		AreEqual(0, errors.Length, string.Join(Environment.NewLine, errors.Select(e => e.Message)));
+		AreEqual(3, updates.Count);
+		AreEqual(((decimal?)0.00015m, (decimal?)0.00005m), updates[0]);
+		AreEqual(((decimal?)null, (decimal?)0m), updates[1]);
+		AreEqual(((decimal?)0.00020m, (decimal?)null), updates[2]);
+	}
+
 	// Where a Designer template lands once it is compiled in: every file of Designer.Templates\Backtest
 	// declares "namespace StockSharp.Designer", and nothing else in this assembly uses that namespace.
 	private const string _templatesNamespace = "StockSharp.Designer";

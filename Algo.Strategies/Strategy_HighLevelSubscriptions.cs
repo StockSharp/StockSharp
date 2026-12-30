@@ -127,6 +127,9 @@ public partial class Strategy
 				_callback(typed);
 				return [];
 			}
+
+			// A partial update has no price to feed to an indicator or a chart.
+			internal void InvokeRaw(T typed) => _callback?.Invoke(typed);
 		}
 
 		private class SubscriptionHandlerBinderArray : SubscriptionHandlerBinder0
@@ -316,7 +319,7 @@ public partial class Strategy
 			else if (type.Is<Level1ChangeMessage>())
 			{
 				var dt = 1.Tick();
-				var field = Subscription.MarketData?.BuildField ?? Level1Fields.LastTradePrice;
+				var field = Subscription.MarketData?.BuildField;
 
 				Subscription
 					.WhenLevel1Received(_strategy)
@@ -325,8 +328,17 @@ public partial class Strategy
 						if (_strategy.ProcessState != ProcessStates.Started)
 							return;
 
-						if (v.TryGet(field) is not decimal price)
+						if (v.TryGet(field ?? Level1Fields.LastTradePrice) is not decimal price)
+						{
+							// Without an explicit field a raw callback subscribes to all Level1 changes.
+							if (field is null)
+							{
+								foreach (var binder in _binders.Cache)
+									binder.InvokeRaw(v.To<T>());
+							}
+
 							return;
+						}
 
 						tryActivateProtection(v.SecurityId, price, _strategy.HighLevelCurrentTime);
 

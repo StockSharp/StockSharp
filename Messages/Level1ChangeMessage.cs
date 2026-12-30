@@ -843,6 +843,21 @@ public enum Level1Fields
 	[EnumMember]
 	[Display(ResourceType = typeof(LocalizedStrings), Name = LocalizedStrings.LastTradeStringIdKey, Description = LocalizedStrings.LastTradeStringIdDescKey)]
 	LastTradeStringId,
+
+	/// <summary>
+	/// Minimum distance from the market for placing a stop, in price units. Zero means no minimum.
+	/// </summary>
+	[EnumMember]
+	[Display(ResourceType = typeof(LocalizedStrings), Name = LocalizedStrings.MinStopDistanceKey)]
+	MinStopDistance,
+
+	/// <summary>
+	/// Distance from the market inside which a pending order cannot be modified, in price units.
+	/// Zero means no restriction.
+	/// </summary>
+	[EnumMember]
+	[Display(ResourceType = typeof(LocalizedStrings), Name = LocalizedStrings.FreezeDistanceKey)]
+	FreezeDistance,
 }
 
 /// <summary>

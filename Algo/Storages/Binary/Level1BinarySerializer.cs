@@ -533,7 +533,7 @@ class Level1BinarySerializer(SecurityId securityId, IExchangeInfoProvider exchan
 			var first = messages.First();
 
 			metaInfo.ServerOffset = default;
-			metaInfo.MaxKnownType = Level1Fields.LastTradeStringId;
+			metaInfo.MaxKnownType = Level1Fields.FreezeDistance;
 			metaInfo.FirstSeqNum = metaInfo.PrevSeqNum = first.SeqNum;
 		}
 
@@ -1113,6 +1113,8 @@ class Level1BinarySerializer(SecurityId securityId, IExchangeInfoProvider exchan
 					case Level1Fields.UnderlyingPrice:
 					case Level1Fields.OptionMargin:
 					case Level1Fields.OptionSyntheticMargin:
+					case Level1Fields.MinStopDistance:
+					case Level1Fields.FreezeDistance:
 					{
 						writer.WriteDecimal((decimal)value, 0);
 						break;
@@ -1708,6 +1710,8 @@ class Level1BinarySerializer(SecurityId securityId, IExchangeInfoProvider exchan
 				case Level1Fields.UnderlyingPrice:
 				case Level1Fields.OptionMargin:
 				case Level1Fields.OptionSyntheticMargin:
+				case Level1Fields.MinStopDistance:
+				case Level1Fields.FreezeDistance:
 				{
 					l1Msg.Add(field, reader.ReadDecimal(0));
 					break;
