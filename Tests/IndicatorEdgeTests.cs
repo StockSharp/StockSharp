@@ -5,6 +5,35 @@ public class IndicatorEdgeTests : BaseTestClass
 {
 	private static readonly DateTime _start = new(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
+	/// <summary>Report the completed window on the same bar to subscribers and to the caller.</summary>
+	[TestMethod]
+	[DataRow(2)]
+	[DataRow(20)]
+	[DataRow(55)]
+	public void DonchianValueFormsOnLastRequiredBar(int length)
+	{
+		var channel = new DonchianChannels { Length = length };
+		var notified = false;
+		channel.Changed += (_, value) => notified = value.IsFormed;
+		for (var i = 0; i < length - 1; i++)
+			Process(channel, i, 102, 98, 100, true).IsFormed.AssertFalse();
+
+		var preview = Process(channel, length - 1, 120, 80, 110, false);
+		preview.IsFormed.AssertFalse();
+		channel.IsFormed.AssertFalse();
+		var final = (IDonchianChannelsValue)Process(channel, length - 1, 103, 97, 101, true);
+		channel.IsFormed.AssertTrue();
+		final.UpperBand.Value.AssertEqual(103m);
+		final.LowerBand.Value.AssertEqual(97m);
+		final.IsFormed.AssertTrue();
+		notified.AssertTrue();
+		preview.IsFormed.AssertFalse();
+
+		channel.Reset();
+		channel.IsFormed.AssertFalse();
+		final.IsFormed.AssertTrue();
+	}
+
 	[TestMethod]
 	[DataRow(1)]
 	[DataRow(-1)]

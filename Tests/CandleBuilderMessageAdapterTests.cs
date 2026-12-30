@@ -692,6 +692,63 @@ public class CandleBuilderMessageAdapterTests : BaseTestClass
 		AreEqual(secId, sent.SecurityId, "SecurityId should match");
 	}
 
+	/// <summary>With immediate delivery the last finished minute seals the slot, even at end of history.</summary>
+	[TestMethod]
+	[DataRow(true, true)]
+	[DataRow(true, false)]
+	[DataRow(false, true)]
+	public async Task SmallerTimeFrameDeliversTheLastCompleteSlotExactlyOnce(bool immediate, bool finishedOnly)
+	{
+		var inner = new MockCandleAdapter(new IncrementalIdGenerator());
+		var minute = TimeSpan.FromMinutes(1);
+		inner.AddSupportedTimeFrame(minute);
+		using var adapter = new CandleBuilderMessageAdapter(inner, CreateCandleBuilderProvider())
+		{
+			SendFinishedCandlesImmediatelly = immediate,
+		};
+		var completed = new List<TimeFrameCandleMessage>();
+		adapter.NewOutMessageAsync += (m, _) =>
+		{
+			if (m is TimeFrameCandleMessage { State: CandleStates.Finished } bar)
+				completed.Add(bar);
+			return default;
+		};
+		var id = CreateSecurityId();
+		await adapter.SendInMessageAsync(new MarketDataMessage
+		{
+			TransactionId = 1,
+			DataType2 = TimeSpan.FromMinutes(5).TimeFrame(),
+			SecurityId = id,
+			IsSubscribe = true,
+			IsFinishedOnly = finishedOnly,
+			AllowBuildFromSmallerTimeFrame = true,
+		}, CancellationToken);
+
+		var start = new DateTime(2024, 3, 31, 23, 55, 0, DateTimeKind.Utc);
+		async Task Send(int index, CandleStates state = CandleStates.Finished)
+		{
+			var source = CreateTimeFrameCandle(id, start.AddMinutes(index), minute, state);
+			source.CloseTime = source.CloseTime.AddMilliseconds(-1);
+			await inner.SimulateCandle(1, source, CancellationToken);
+		}
+
+		for (var i = 0; i < 4; i++)
+			await Send(i);
+		await Send(4, CandleStates.Active);
+		AreEqual(0, completed.Count);
+		await Send(4);
+		AreEqual(immediate ? 1 : 0, completed.Count);
+		await Send(4);
+		await Send(5);
+		AreEqual(1, completed.Count);
+		AreEqual(start, completed[0].OpenTime);
+		AreEqual(5000m, completed[0].TotalVolume);
+		for (var i = 6; i <= 9; i++)
+			await Send(i);
+		AreEqual(immediate ? 2 : 1, completed.Count);
+		AreEqual(5000m, completed[^1].TotalVolume);
+	}
+
 	[TestMethod]
 	public async Task Subscribe_SmallerTimeFrame_CompressesCandles_WithCorrectOHLCV()
 	{

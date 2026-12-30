@@ -679,10 +679,30 @@ public sealed class CandleBuilderManager : ICandleBuilderManager
 					break;
 				}
 
-				var candles = series.BigTimeFrameCompressor.Process(candleMsg);
+				if (SendFinishedCandlesImmediatelly && series.LastTime > candleMsg.OpenTime)
+					break;
+
+				var compressor = series.BigTimeFrameCompressor;
+				var candles = compressor.Process(candleMsg);
 
 				foreach (var bigCandle in candles)
 				{
+					var resume = bigCandle.CloseTime;
+					if (SendFinishedCandlesImmediatelly && candleMsg.State == CandleStates.Finished
+						&& bigCandle.State != CandleStates.Finished)
+					{
+						// A finished last constituent covers the rest of the slot. There may be
+						// no next open to flush it, particularly at the end of a historical replay.
+						var (zone, time) = _candleBuilderProvider.ExchangeInfoProvider.GetCandleTime(series.Original);
+						var end = series.Original.GetTimeFrame().ShiftCandleOpenTime(bigCandle.OpenTime, 1, zone, time);
+						if (series.Current.GetTimeFrame().ShiftCandleOpenTime(candleMsg.OpenTime, 1, zone, time) == end)
+						{
+							bigCandle.State = CandleStates.Finished;
+							resume = end;
+							compressor.Reset();
+						}
+					}
+
 					var isFinished = bigCandle.State == CandleStates.Finished;
 
 					if (series.Current.IsFinishedOnly && !isFinished)
@@ -694,7 +714,7 @@ public sealed class CandleBuilderManager : ICandleBuilderManager
 
 					if (isFinished)
 					{
-						series.LastTime = bigCandle.CloseTime;
+						series.LastTime = resume;
 
 						if (series.Count != null)
 						{

@@ -321,6 +321,8 @@ public abstract class BaseIndicator : IIndicator
 
 			if (input.IsFinal)
 			{
+				// Composite values can be constructed before their inner indicators consume this bar.
+				result.IsFormed = IsFormed;
 				result.IsFinal = input.IsFinal;
 				Container.AddValue(input, result);
 			}
