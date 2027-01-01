@@ -34,6 +34,73 @@ partial class IndicatorTests
 	}
 
 	[TestMethod]
+	[DataRow(1)]
+	[DataRow(2)]
+	[DataRow(3)]
+	public void RelativeVigorRejectsShortWindowsBeforeProcessing(int length)
+	{
+		var rvi = new RelativeVigorIndex();
+		ThrowsExactly<ArgumentOutOfRangeException>(() => rvi.Average.Length = length);
+		ThrowsExactly<ArgumentOutOfRangeException>(() => rvi.Signal.Length = length);
+		AreEqual(4, rvi.Average.Length);
+		AreEqual(4, rvi.Signal.Length);
+	}
+
+	[TestMethod]
+	[DataRow(4)]
+	[DataRow(9)]
+	[DataRow(44)]
+	public void RelativeVigorUsesTheCurrentWindow(int length)
+	{
+		var rvi = new RelativeVigorIndex();
+		var average = rvi.Average;
+		var signal = rvi.Signal;
+		average.Length = signal.Length = length;
+		var start = new DateTime(2026, 1, 5, 0, 0, 0, DateTimeKind.Utc);
+
+		for (var i = 0; i < length * 2 + 1; i++)
+		{
+			var time = start.AddMinutes(i);
+			var pulse = i == length - 1 ? 1m : 0m;
+			var bar = new TimeFrameCandleMessage
+			{
+				OpenPrice = 10, HighPrice = 11 + pulse, LowPrice = 9, ClosePrice = 10 + pulse,
+				OpenTime = time, CloseTime = time.AddMinutes(1), State = CandleStates.Finished,
+			};
+			average.Process(bar);
+			signal.Process(pulse, time, true);
+			AreEqual(i >= length - 1, average.IsFormed);
+			AreEqual(i >= length - 1, signal.IsFormed);
+			if (!signal.IsFormed)
+				continue;
+
+			var age = i - length + 1;
+			var weight = age >= length ? 0m : age == 0 || age == length - 1 ? 1m : 2m;
+			var total = 2m * (length - 1);
+			AreEqual(weight / total, signal.GetCurrentValue());
+			IsTrue(Math.Abs(average.GetCurrentValue() - weight / (2 * total + weight)) < 0.000000000001m);
+
+			if (age == 0)
+			{
+				// A preview includes the incoming sample once and must leave the next final bar untouched.
+				var next = time.AddMinutes(1);
+				var preview = new TimeFrameCandleMessage
+				{
+					OpenPrice = 10, HighPrice = 11, LowPrice = 9, ClosePrice = 9, OpenTime = next,
+					CloseTime = next.AddMinutes(1), State = CandleStates.Active,
+				};
+				IsTrue(Math.Abs(average.Process(preview).ToDecimal() - 1m / (2 * total + 2)) < 0.000000000001m);
+				AreEqual(1m / total, signal.Process(-1m, next, false).ToDecimal());
+			}
+		}
+
+		average.Reset();
+		signal.Reset();
+		IsFalse(average.IsFormed);
+		IsFalse(signal.IsFormed);
+	}
+
+	[TestMethod]
 	public void DegenerateIndicatorSeriesRecover()
 	{
 		var start = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);

@@ -64,6 +64,9 @@ public class GpuRelativeVigorIndexSignalCalculator : GpuIndicatorCalculatorBase<
 		if (parameters.Length == 0)
 			throw new ArgumentOutOfRangeException(nameof(parameters));
 
+		foreach (var parameter in parameters)
+			ArgumentOutOfRangeException.ThrowIfLessThan(parameter.Length, 4, nameof(parameter.Length));
+
 		var seriesCount = candlesSeries.Length;
 
 		var totalSize = 0;
@@ -128,8 +131,6 @@ public class GpuRelativeVigorIndexSignalCalculator : GpuIndicatorCalculatorBase<
 
 	/// <summary>
 	/// ILGPU kernel calculating Relative Vigor Index signal for multiple series and parameter sets.
-	/// The CPU implementation buffers input values (extracted price) and computes a weighted average
-	/// of the last Length values: (buf[0] + 2*buf[1] + 2*buf[2] + buf[3]) / 6.
 	/// </summary>
 	private static void RelativeVigorIndexSignalKernel(
 		Index3D index,
@@ -157,24 +158,19 @@ public class GpuRelativeVigorIndexSignalCalculator : GpuIndicatorCalculatorBase<
 		var prm = parameters[paramIdx];
 		var signalLength = prm.Length;
 
-		if (signalLength <= 0)
-			return;
-
-		// CPU IsFormed at Buffer.Count >= Length, i.e., bar signalLength-1
 		if (candleIdx < signalLength - 1)
 			return;
 
 		var priceType = (Level1Fields)prm.PriceType;
+		var start = globalIdx - signalLength + 1;
+		var sum = 0f;
+		for (var i = start; i <= globalIdx; i++)
+		{
+			var weight = i == start || i == globalIdx ? 1f : 2f;
+			sum += weight * ExtractPrice(flatCandles[i], priceType);
+		}
 
-		// CPU always uses Buffer[0..3] (the 4 oldest values in the buffer) with weights [1, 2, 2, 1] / 6,
-		// regardless of buffer Length. The oldest value is at (globalIdx - signalLength + 1).
-		var oldest = globalIdx - signalLength + 1;
-		var v0 = ExtractPrice(flatCandles[oldest], priceType);
-		var v1 = ExtractPrice(flatCandles[oldest + 1], priceType);
-		var v2 = ExtractPrice(flatCandles[oldest + 2], priceType);
-		var v3 = ExtractPrice(flatCandles[oldest + 3], priceType);
-
-		var signal = (v0 + 2f * v1 + 2f * v2 + v3) / 6f;
+		var signal = sum / (2f * (signalLength - 1));
 		flatResults[resIndex] = new() { Time = candle.Time, Value = signal, IsFormed = 1 };
 	}
 }

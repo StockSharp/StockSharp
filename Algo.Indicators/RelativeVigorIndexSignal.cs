@@ -11,26 +11,31 @@ public class RelativeVigorIndexSignal : DecimalLengthIndicator
 	/// </summary>
 	public RelativeVigorIndexSignal()
 	{
+		Buffer.Stats = CircularBufferStats.Sum;
 		Length = 4;
+	}
+
+	/// <inheritdoc />
+	public override int Length
+	{
+		get => base.Length;
+		set
+		{
+			ArgumentOutOfRangeException.ThrowIfLessThan(value, 4);
+			base.Length = value;
+		}
 	}
 
 	/// <inheritdoc />
 	protected override decimal? OnProcessDecimal(IIndicatorValue input)
 	{
-		var newValue = input.ToDecimal(Source);
+		var value = input.ToDecimal(Source);
 
 		if (input.IsFinal)
-		{
-			Buffer.PushBack(newValue);
-		}
+			Buffer.PushBack(value);
 
-		if (IsFormed)
-		{
-			return input.IsFinal
-				? (Buffer[0] + 2 * Buffer[1] + 2 * Buffer[2] + Buffer[3]) / 6m
-				: (Buffer[1] + 2 * Buffer[2] + 2 * Buffer[3] + newValue) / 6m;
-		}
-
-		return null;
+		return IsFormed
+			? RelativeVigorIndex.WeightedSum(Buffer, value, input.IsFinal) / (2m * (Length - 1))
+			: null;
 	}
 }

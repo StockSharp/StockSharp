@@ -56,6 +56,9 @@ public class GpuRelativeVigorIndexAverageCalculator : GpuIndicatorCalculatorBase
 		if (parameters.Length == 0)
 			throw new ArgumentOutOfRangeException(nameof(parameters));
 
+		foreach (var parameter in parameters)
+			ArgumentOutOfRangeException.ThrowIfLessThan(parameter.Length, 4, nameof(parameter.Length));
+
 		var seriesCount = candlesSeries.Length;
 
 		// Flatten input
@@ -146,27 +149,22 @@ public class GpuRelativeVigorIndexAverageCalculator : GpuIndicatorCalculatorBase
 		var resIndex = paramIdx * flatCandles.Length + globalIdx;
 		flatResults[resIndex] = new() { Time = candle.Time, Value = float.NaN, IsFormed = 0 };
 
-		var prm = parameters[paramIdx];
-		var L = prm.Length;
-		if (L < 4)
-			L = 4;
-
-		if (candleIdx < L - 1)
+		var length = parameters[paramIdx].Length;
+		if (candleIdx < length - 1)
 			return;
 
-		// CPU uses circular buffer of capacity L. buffer[0..3] = 4 oldest candles.
-		// Weighted average: (c0 + 2*c1 + 2*c2 + c3) / 6
-		var j = offset + candleIdx - L + 1; // oldest candle in buffer window
-		var c0 = flatCandles[j];
-		var c1 = flatCandles[j + 1];
-		var c2 = flatCandles[j + 2];
-		var c3 = flatCandles[j + 3];
+		var start = globalIdx - length + 1;
+		var up = 0f;
+		var down = 0f;
+		for (var i = start; i <= globalIdx; i++)
+		{
+			var bar = flatCandles[i];
+			var weight = i == start || i == globalIdx ? 1f : 2f;
+			up += weight * (bar.Close - bar.Open);
+			down += weight * (bar.High - bar.Low);
+		}
 
-		var valueUp = ((c0.Close - c0.Open) + 2f * (c1.Close - c1.Open) + 2f * (c2.Close - c2.Open) + (c3.Close - c3.Open)) / 6f;
-		var valueDn = ((c0.High - c0.Low) + 2f * (c1.High - c1.Low) + 2f * (c2.High - c2.Low) + (c3.High - c3.Low)) / 6f;
-
-		var value = valueDn == 0f ? valueUp : valueUp / valueDn;
-
+		var value = down == 0 ? up / (2f * (length - 1)) : up / down;
 		flatResults[resIndex] = new() { Time = candle.Time, Value = value, IsFormed = 1 };
 	}
 }

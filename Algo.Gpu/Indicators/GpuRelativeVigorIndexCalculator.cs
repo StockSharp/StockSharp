@@ -131,6 +131,12 @@ public class GpuRelativeVigorIndexCalculator : GpuIndicatorCalculatorBase<Relati
 		if (parameters.Length == 0)
 			throw new ArgumentOutOfRangeException(nameof(parameters));
 
+		foreach (var parameter in parameters)
+		{
+			ArgumentOutOfRangeException.ThrowIfLessThan(parameter.AverageLength, 4, nameof(parameter.AverageLength));
+			ArgumentOutOfRangeException.ThrowIfLessThan(parameter.SignalLength, 4, nameof(parameter.SignalLength));
+		}
+
 		var seriesCount = candlesSeries.Length;
 
 		var totalSize = 0;
@@ -212,83 +218,48 @@ public class GpuRelativeVigorIndexCalculator : GpuIndicatorCalculatorBase<Relati
 		var param = parameters[paramIdx];
 
 		var avgLength = param.AverageLength;
-		if (avgLength < 4)
-			avgLength = 4;
-
 		var signalLength = param.SignalLength;
-		if (signalLength < 4)
-			signalLength = 4;
+		var resultOffset = paramIdx * flatCandles.Length + offset;
 
-		var avgValidCount = 0;
-
+		// Each thread owns a series. Accumulate in double precision so dropping old
+		// samples does not progressively lose small changes in a long replay.
+		double changes = 0, ranges = 0, averages = 0;
 		for (var i = 0; i < len; i++)
 		{
-			var globalIdx = offset + i;
-			var candle = flatCandles[globalIdx];
-
-			var resIndex = paramIdx * flatCandles.Length + globalIdx;
-
-			var averageValue = float.NaN;
-			var signalValue = float.NaN;
-			byte curFormed = 0;
-
-			// CPU RelativeVigorIndexAverage has a candle buffer of capacity avgLength.
-			// It becomes formed when _buffer.Count >= avgLength (i.e., at bar avgLength-1).
-			// When formed, it uses _buffer[0..3]: the 4 OLDEST candles in the circular buffer.
-			// _buffer[0] = candle at (i - avgLength + 1), etc.
-			if (i >= avgLength - 1)
+			var candle = flatCandles[offset + i];
+			var change = candle.Close - candle.Open;
+			var range = candle.High - candle.Low;
+			changes += change;
+			ranges += range;
+			if (i >= avgLength)
 			{
-				var j = offset + i - avgLength + 1; // oldest candle in buffer
-				var c0 = flatCandles[j];
-				var c1 = flatCandles[j + 1];
-				var c2 = flatCandles[j + 2];
-				var c3 = flatCandles[j + 3];
+				var expired = flatCandles[offset + i - avgLength];
+				changes -= expired.Close - expired.Open;
+				ranges -= expired.High - expired.Low;
+			}
 
-				var valueUp = ((c0.Close - c0.Open) + 2f * (c1.Close - c1.Open) + 2f * (c2.Close - c2.Open) + (c3.Close - c3.Open)) / 6f;
-				var valueDn = ((c0.High - c0.Low) + 2f * (c1.High - c1.Low) + 2f * (c2.High - c2.Low) + (c3.High - c3.Low)) / 6f;
+			var result = new GpuRelativeVigorIndexResult { Time = candle.Time, Average = float.NaN, Signal = float.NaN };
+			var first = i - avgLength + 1;
+			if (first >= 0)
+			{
+				var oldest = flatCandles[offset + first];
+				var up = 2 * changes - (oldest.Close - oldest.Open) - change;
+				var down = 2 * ranges - (oldest.High - oldest.Low) - range;
+				result.Average = (float)(down == 0 ? up / (2d * (avgLength - 1)) : up / down);
 
-				averageValue = valueDn == 0f ? valueUp : valueUp / valueDn;
+				averages += result.Average;
+				if (first >= signalLength)
+					averages -= flatResults[resultOffset + i - signalLength].Average;
 
-				// Store average in result for signal lookback
-				flatResults[resIndex] = new GpuRelativeVigorIndexResult
+				if (first >= signalLength - 1)
 				{
-					Time = candle.Time,
-					Average = averageValue,
-					Signal = float.NaN,
-					IsFormed = 0,
-				};
-
-				avgValidCount++;
-
-				// CPU RelativeVigorIndexSignal has Buffer of capacity signalLength.
-				// Formed when Buffer.Count >= signalLength. Uses Buffer[0..3] (oldest 4 values).
-				if (avgValidCount >= signalLength)
-				{
-					// Look back to find the 4 oldest Average values in the signal window
-					var signalStart = i - signalLength + 1; // oldest bar in signal window (relative)
-					// That bar's Average is at avgLength-1 offset from series start
-					var idx0 = paramIdx * flatCandles.Length + (offset + signalStart);
-					var idx1 = paramIdx * flatCandles.Length + (offset + signalStart + 1);
-					var idx2 = paramIdx * flatCandles.Length + (offset + signalStart + 2);
-					var idx3 = paramIdx * flatCandles.Length + (offset + signalStart + 3);
-
-					var v0 = flatResults[idx0].Average;
-					var v1 = flatResults[idx1].Average;
-					var v2 = flatResults[idx2].Average;
-					var v3 = flatResults[idx3].Average;
-
-					signalValue = (v0 + 2f * v1 + 2f * v2 + v3) / 6f;
-					curFormed = 1;
+					var oldestAverage = flatResults[resultOffset + i - signalLength + 1].Average;
+					result.Signal = (float)((2 * averages - oldestAverage - result.Average) / (2d * (signalLength - 1)));
+					result.IsFormed = 1;
 				}
 			}
 
-			flatResults[resIndex] = new GpuRelativeVigorIndexResult
-			{
-				Time = candle.Time,
-				Average = averageValue,
-				Signal = curFormed == 1 ? signalValue : float.NaN,
-				IsFormed = curFormed,
-			};
+			flatResults[resultOffset + i] = result;
 		}
 	}
 }

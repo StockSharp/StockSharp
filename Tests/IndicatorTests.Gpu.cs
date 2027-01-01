@@ -384,6 +384,39 @@ partial class IndicatorTests
 		cpuValues[^1].ToDecimal().AssertEqual(1m, "the final EMA and MACD slopes are both positive");
 	}
 
+	[TestMethod, Timeout(120_000, CooperativeCancellation = true)]
+	[CLSCompliant(false)]
+	[DataRow(4, 4)]
+	[DataRow(44, 9)]
+	public void GpuRelativeVigorIncludesTheLatestBar(int averageLength, int signalLength)
+	{
+		var start = new DateTime(2026, 1, 5, 0, 0, 0, DateTimeKind.Utc);
+		var length = averageLength + signalLength - 1;
+		var bars = Enumerable.Range(0, length + 4)
+			.Select(i => new GpuCandle(start.AddMinutes(i), 10m, 12m, 9m, i == length - 1 ? 11m : 10m, 1m))
+			.ToArray();
+		var (context, accelerator) = GetGpu();
+		GpuRelativeVigorIndexResult[] combined;
+		GpuIndicatorResult[] average;
+		GpuIndicatorResult[] signal;
+		using (_gpuLock.EnterScope())
+		{
+			combined = new GpuRelativeVigorIndexCalculator(context, accelerator).Calculate([bars], [new(averageLength, signalLength)])[0][0];
+			average = new GpuRelativeVigorIndexAverageCalculator(context, accelerator).Calculate([bars], [new(averageLength)])[0][0];
+			signal = new GpuRelativeVigorIndexSignalCalculator(context, accelerator).Calculate([bars], [new(signalLength, (byte)Level1Fields.ClosePrice)])[0][0];
+		}
+
+		var a = 1f / (6 * (averageLength - 1));
+		var b = 1f / (2 * (signalLength - 1));
+		AreEqual((byte)0, combined[length - 2].IsFormed);
+		AreEqual((byte)1, combined[length - 1].IsFormed);
+		IsTrue(Math.Abs(average[length - 1].Value - a) < 1e-6f);
+		IsTrue(Math.Abs(signal[length - 1].Value - (10 + b)) < 1e-6f);
+		IsTrue(Math.Abs(combined[length - 1].Average - a) < 1e-6f);
+		IsTrue(Math.Abs(combined[length - 1].Signal - a * b) < 1e-6f);
+		IsTrue(Math.Abs(combined[length].Signal - 4 * a * b) < 1e-6f);
+	}
+
 	/// <summary>
 	/// A complete window must be usable even when the series ends on that bar.
 	/// </summary>

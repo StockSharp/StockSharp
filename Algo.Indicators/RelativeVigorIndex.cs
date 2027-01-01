@@ -37,6 +37,14 @@ public class RelativeVigorIndex : BaseComplexIndicator<IRelativeVigorIndexValue>
 		Mode = ComplexIndicatorModes.Sequence;
 	}
 
+	// The four-period weights 1, 2, 2, 1 count each interior sample twice.
+	// Keep the rolling sum so a longer window costs the same per update.
+	internal static decimal WeightedSum(DecimalBuffer buffer, decimal latest, bool isFinal)
+	{
+		var sum = isFinal ? buffer.Sum : buffer.SumNoFirst + latest;
+		return 2m * sum - buffer[isFinal ? 0 : 1] - latest;
+	}
+
 	/// <inheritdoc />
 	public override IndicatorMeasures Measure => IndicatorMeasures.MinusOnePlusOne;
 
