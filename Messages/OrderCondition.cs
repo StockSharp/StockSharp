@@ -123,6 +123,22 @@ public interface IStopLossOrderCondition
 }
 
 /// <summary>
+/// A native trailing stop based on the percentage reversal from the best traded price.
+/// Without an explicit activation price the venue starts tracking on registration.
+/// </summary>
+public interface ITrailingStopOrderCondition : IStopLossOrderCondition
+{
+	/// <summary>Reversal in percentage points, e.g. 0.5 for half a percent.</summary>
+	decimal? CallbackRate { get; set; }
+
+	/// <summary>Current absolute trigger reported by the venue, if available. The activation price is separate.</summary>
+	decimal? TrailingStopPrice => null;
+
+	/// <summary>Supported inclusive range for the instrument, or <see langword="null"/> if unavailable.</summary>
+	(decimal Min, decimal Max)? GetCallbackRateRange(SecurityId securityId);
+}
+
+/// <summary>
 /// Optional mixin for stop-order conditions that allow expressing
 /// activation/limit/trailing values as percentages instead of absolutes.
 /// Server resolves percents to absolute prices at register/trigger time

@@ -23,6 +23,9 @@ public static partial class EntitiesExtensions
 		if (order.Type != OrderTypes.Conditional)
 			return order.Price;
 
+		if (order.Condition is ITrailingStopOrderCondition { IsTrailing: true, TrailingStopPrice: > 0m } trail)
+			return trail.TrailingStopPrice;
+
 		// A percentage is not a price until the venue returns an absolute level.
 		if (order.Condition is IPercentStopOrderCondition { IsActivationPricePercent: true })
 			return order.Price.DefaultAsNull();

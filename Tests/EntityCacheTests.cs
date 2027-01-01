@@ -215,6 +215,28 @@ public class EntityCacheTests : BaseTestClass
 		order.GetDisplayPrice().AssertEqual(95m);
 	}
 
+	private sealed class NativeTrail : OrderCondition, ITrailingStopOrderCondition
+	{
+		public decimal? ActivationPrice { get; set; }
+		public decimal? ClosePositionPrice { get; set; }
+		public bool IsTrailing { get; set; } = true;
+		public decimal? CallbackRate { get; set; }
+		public decimal? TrailingStopPrice { get; set; }
+		public (decimal Min, decimal Max)? GetCallbackRateRange(SecurityId securityId) => (0.1m, 10m);
+	}
+
+	[TestMethod]
+	public void NativeStopLevelTakesPrecedenceOverItsArmingPrice()
+	{
+		var order = CreateOrder();
+		order.Type = OrderTypes.Conditional;
+		var trail = new NativeTrail { ActivationPrice = 60.23m, CallbackRate = 0.1m };
+		order.Condition = trail;
+		AreEqual(60.23m, order.GetDisplayPrice());
+		trail.TrailingStopPrice = 60.1697m;
+		AreEqual(60.1697m, order.GetDisplayPrice());
+	}
+
 	[TestMethod]
 	public void TrailingStopUpdateMovesTheDisplayedLevelAndKeepsItAfterCancellation()
 	{
