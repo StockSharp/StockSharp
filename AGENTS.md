@@ -39,6 +39,38 @@ Tests use **MSTest** (`MSTest.TestAdapter`/`TestFramework`), **Moq**, and `Ecng.
 the `Tests` project targets `net10.0` only. Follow the workspace test-run rule: run with a
 filter and a timeout, e.g. `dotnet test StockSharp_Tests.slnx --filter <Name>`.
 
+### Emulation performance
+
+Before changing emulation, trade handling or optimization, capture a Release baseline with
+`EmulationPerformanceTests`. Compare the candidate on the same idle machine with the same
+.NET runtime, CPU quota and power settings. The short CI run checks completed work and
+allocation limits. Only the full comparison checks throughput.
+
+Run from the repo root after building each revision in Release. Use a fresh test process
+for each run and keep the baseline TRX until the comparison is complete.
+
+```powershell
+$env:STOCKSHARP_PERF = '1'
+Remove-Item Env:STOCKSHARP_PERF_BASELINE -ErrorAction SilentlyContinue
+dotnet test Tests/Tests.csproj -c Release --no-build --filter FullyQualifiedName~EmulationPerformanceTests --results-directory TestResults/before --logger "trx;LogFileName=perf.trx" -- RunConfiguration.TestSessionTimeout=480000
+
+# After rebuilding the candidate
+$env:STOCKSHARP_PERF_BASELINE = (Resolve-Path 'TestResults/before/perf.trx').Path
+dotnet test Tests/Tests.csproj -c Release --no-build --filter FullyQualifiedName~EmulationPerformanceTests --results-directory TestResults/after --logger "trx;LogFileName=perf.trx" -- RunConfiguration.TestSessionTimeout=480000
+Remove-Item Env:STOCKSHARP_PERF, Env:STOCKSHARP_PERF_BASELINE
+```
+
+Each full case warms up once and writes median throughput and allocations over five runs
+to a `PERF` JSON record in the TRX. The comparison fails for a missing or incompatible
+reference, a throughput drop over 10% or an allocation increase over 10% per item.
+
+- `Execution`, `CandleTimeFrame` and `QuoteChange` measure ticks, finished candles and book
+  snapshots per second including input construction. `ProtectedSMA` and `RVI44x9` count bars.
+- `Grid` and `Genetic` count completed replays per second on the same in-memory history.
+  The suffix is the batch size. Missing replays fail the test.
+- `BytesPerItem` covers all managed threads. `PeakMiB` samples the whole test host working
+  set every 25 ms, including runtime and retained pages. Use it for diagnostics only.
+
 ## Layout
 
 - `Messages/`, `BusinessEntities/` -- protocol messages and domain entities.
