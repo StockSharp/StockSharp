@@ -8,6 +8,35 @@ using StockSharp.Algo.Testing.Generation;
 partial class StorageTests
 {
 	[TestMethod]
+	public async Task DepthStoresWeightedBandPricesAcrossAppends()
+	{
+		var id = Helper.CreateSecurity().ToSecurityId();
+		var storage = GetDepthStorage(id, StorageFormats.Binary);
+		var day = new DateTime(2024, 3, 30, 0, 0, 0, DateTimeKind.Utc);
+
+		// Binance bookDepth provides cumulative notional and quantity. Their ratio
+		// can repeat past 19 decimal places, even on a market with a cent tick.
+		var first = new QuoteChangeMessage
+		{
+			SecurityId = id,
+			ServerTime = day,
+			Bids = [new(2.2463603617259600165583071566m, 12), new(2.21m, 1)],
+			Asks = [new(2.29m, 1), new(7m / 3m, 15)],
+		};
+		var next = new QuoteChangeMessage
+		{
+			SecurityId = id,
+			ServerTime = day.AddSeconds(1),
+			Bids = [new(2.25m, 4), new(2.21m, 1)],
+			Asks = [new(16m / 7m, 17), new(7m / 3m, 15)],
+		};
+
+		await storage.SaveAsync([first], CancellationToken);
+		await storage.SaveAsync([next], CancellationToken);
+		await LoadDepthsAndCompare(storage, [first, next]);
+	}
+
+	[TestMethod]
 	[DataRow(StorageFormats.Binary)]
 	[DataRow(StorageFormats.Csv)]
 	public async Task DepthAdaptivePriceStep(StorageFormats format)

@@ -98,7 +98,7 @@ class QuoteMetaInfo(DateTime date) : BinaryMetaInfo(date)
 	}
 }
 
-class QuoteBinarySerializer(SecurityId securityId, IExchangeInfoProvider exchangeInfoProvider) : BinaryMarketDataSerializer<QuoteChangeMessage, QuoteMetaInfo>(securityId, DataType.MarketDepth, 16 + 20 * 25, MarketDataVersions.Version62, exchangeInfoProvider)
+class QuoteBinarySerializer(SecurityId securityId, IExchangeInfoProvider exchangeInfoProvider) : BinaryMarketDataSerializer<QuoteChangeMessage, QuoteMetaInfo>(securityId, DataType.MarketDepth, 16 + 20 * 25, MarketDataVersions.Version63, exchangeInfoProvider)
 {
 	private readonly OrderBookIncrementBuilder _builder = new(securityId);
 
@@ -411,9 +411,16 @@ class QuoteBinarySerializer(SecurityId securityId, IExchangeInfoProvider exchang
 			if (quote.Volume < 0/* || (isFull && quote.Volume == 0)*/)
 				throw new ArgumentOutOfRangeException(nameof(quotes), quote.Volume, LocalizedStrings.Volume);
 
-			var pricePrice = metaInfo.LastPrice;
-			writer.WritePrice(quote.Price, ref pricePrice, metaInfo, SecurityId, useLong, nonAdjustPrice);
-			metaInfo.LastPrice = pricePrice;
+			// A weighted price from an aggregated book need not be a multiple of
+			// any representable tick. Store fractional prices as decimal deltas.
+			if (metaInfo.Version >= MarketDataVersions.Version63)
+				writer.WritePriceEx(quote.Price, metaInfo, SecurityId, useLong, largeDecimal);
+			else
+			{
+				var prevPrice = metaInfo.LastPrice;
+				writer.WritePrice(quote.Price, ref prevPrice, metaInfo, SecurityId, useLong, nonAdjustPrice);
+				metaInfo.LastPrice = prevPrice;
+			}
 
 			writer.WriteVolume(quote.Volume, metaInfo, largeDecimal);
 
@@ -483,9 +490,16 @@ class QuoteBinarySerializer(SecurityId securityId, IExchangeInfoProvider exchang
 
 		for (var i = 0; i < count; i++)
 		{
-			var prevPrice = metaInfo.FirstPrice;
-			var price = reader.ReadPrice(ref prevPrice, metaInfo, useLong, nonAdjustPrice);
-			metaInfo.FirstPrice = prevPrice;
+			decimal price;
+
+			if (metaInfo.Version >= MarketDataVersions.Version63)
+				price = reader.ReadPriceEx(metaInfo, useLong, largeDecimal);
+			else
+			{
+				var prevPrice = metaInfo.FirstPrice;
+				price = reader.ReadPrice(ref prevPrice, metaInfo, useLong, nonAdjustPrice);
+				metaInfo.FirstPrice = prevPrice;
+			}
 
 			var volume = reader.ReadVolume(metaInfo, largeDecimal);
 
