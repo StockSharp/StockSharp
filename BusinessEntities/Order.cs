@@ -688,6 +688,8 @@ public class Order : NotifiableObject, IOrderMessage
 		Order = 30)]
 	public bool? IsManual { get; set; }
 
+	private decimal? _averagePrice;
+
 	/// <summary>
 	/// Average execution price.
 	/// </summary>
@@ -698,7 +700,18 @@ public class Order : NotifiableObject, IOrderMessage
 		Description = LocalizedStrings.AveragePriceDescKey,
 		GroupName = LocalizedStrings.GeneralKey,
 		Order = 31)]
-	public decimal? AveragePrice { get; set; }
+	public decimal? AveragePrice
+	{
+		get => _averagePrice;
+		set
+		{
+			if (_averagePrice == value)
+				return;
+
+			_averagePrice = value;
+			NotifyChanged();
+		}
+	}
 
 	/// <summary>
 	/// Market price at the moment of order registration (best opposite-side price).
