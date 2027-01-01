@@ -14,15 +14,17 @@ public class GeneticOptimizer : BaseOptimizer
 		private readonly Func<Strategy, decimal> _calcFitness;
 		private readonly DateTime _startTime;
 		private readonly DateTime _stopTime;
+		private readonly SemaphoreSlim _slots;
 		private readonly SynchronizedDictionary<DynamicTuple, Lazy<Task<double>>> _cache = [];
 
-		public StrategyFitness(GeneticOptimizer optimizer, Strategy strategy, Func<Strategy, decimal> calcFitness, DateTime startTime, DateTime stopTime)
+		public StrategyFitness(GeneticOptimizer optimizer, Strategy strategy, Func<Strategy, decimal> calcFitness, DateTime startTime, DateTime stopTime, SemaphoreSlim slots)
 		{
 			_optimizer = optimizer ?? throw new ArgumentNullException(nameof(optimizer));
 			_strategy = strategy ?? throw new ArgumentNullException(nameof(strategy));
 			_calcFitness = calcFitness ?? throw new ArgumentNullException(nameof(calcFitness));
 			_startTime = startTime;
 			_stopTime = stopTime;
+			_slots = slots;
 
 			if (_strategy.Security is null)
 				throw new ArgumentException(LocalizedStrings.SecurityNotSpecified, nameof(strategy));
@@ -51,6 +53,21 @@ public class GeneticOptimizer : BaseOptimizer
 			if (!_optimizer.TryConsumeIteration())
 				return double.MinValue;
 
+			// A generation submits every chromosome at once. Limit actual replays before
+			// cloning a strategy or borrowing history caches for a pending combination.
+			await _slots.WaitAsync(_optimizer.RunToken);
+			try
+			{
+				return await ReplayAsync(genes, cancellationToken);
+			}
+			finally
+			{
+				_slots.Release();
+			}
+		}
+
+		private async Task<double> ReplayAsync((IStrategyParam param, object value)[] genes, CancellationToken cancellationToken)
+		{
 			Strategy strategy;
 
 			using (new Scope<StrategyContext>(new() { ExcludeUI = true }))
@@ -73,7 +90,7 @@ public class GeneticOptimizer : BaseOptimizer
 
 			try
 			{
-				await _optimizer.TryNextRunAsync(_startTime, _stopTime,
+				var completed = await _optimizer.TryNextRunAsync(_startTime, _stopTime,
 					(pfProvider, _) =>
 					{
 						strategy.Portfolio = pfProvider.LookupByPortfolioName((_strategy.Portfolio?.Name).IsEmpty(Extensions.SimulatorPortfolioName));
@@ -84,7 +101,7 @@ public class GeneticOptimizer : BaseOptimizer
 					storageCache,
 					cancellationToken);
 
-				return (double)_calcFitness(strategy);
+				return completed ? (double)_calcFitness(strategy) : double.MinValue;
 			}
 			finally
 			{
@@ -237,6 +254,7 @@ public class GeneticOptimizer : BaseOptimizer
 		ISelection selection,
 		ICrossover crossover,
 		IMutation mutation,
+		SemaphoreSlim slots,
 		CancellationToken cancellationToken)
 	{
 		if (strategy is null)
@@ -397,7 +415,7 @@ public class GeneticOptimizer : BaseOptimizer
 			? terminations[0]
 			: new OrTermination([.. terminations]);
 
-		_ga = new(population, new StrategyFitness(this, strategy, calcFitness, startTime, stopTime), selection, crossover, mutation)
+		_ga = new(population, new StrategyFitness(this, strategy, calcFitness, startTime, stopTime, slots), selection, crossover, mutation)
 		{
 			TaskExecutor = new ParallelTaskExecutor
 			{
@@ -445,7 +463,8 @@ public class GeneticOptimizer : BaseOptimizer
 	{
 		cancellationToken.ThrowIfCancellationRequested();
 
-		var ga = await SetupGAAsync(startTime, stopTime, strategy, parameters, calcFitness, selection, crossover, mutation, cancellationToken);
+		using var slots = new SemaphoreSlim(EmulationSettings.BatchSize);
+		var ga = await SetupGAAsync(startTime, stopTime, strategy, parameters, calcFitness, selection, crossover, mutation, slots, cancellationToken);
 
 		var estimatedIterations = Settings.Population * 1.Max(Settings.GenerationsMax);
 		var maxIters = EmulationSettings.MaxIterations;
