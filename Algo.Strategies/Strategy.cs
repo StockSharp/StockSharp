@@ -136,10 +136,6 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 			}
 		};
 		OrderProcessor.Changed += HandleOrderChanged;
-		Trades.TradeAdded += OnOwnTradeReceived;
-#pragma warning disable CS0618 // the NewMyTrade event is obsolete but still part of the strategy surface.
-		Trades.TradeAdded += t => NewMyTrade?.Invoke(t);
-#pragma warning restore CS0618
 		Trades.PnLChanged += ObservePnL;
 		Trades.CommissionChanged += RaiseCommissionChanged;
 		Trades.SlippageChanged += RaiseSlippageChanged;
@@ -168,6 +164,11 @@ public partial class Strategy : BaseLogReceiver, IStrategyHost, IPositionProvide
 					_protectedPositions.TryAdd(posController, (security, portfolio, null));
 			}
 		};
+		// A fill callback may enter another position synchronously. Finish updating protection first.
+		Trades.TradeAdded += OnOwnTradeReceived;
+#pragma warning disable CS0618 // the NewMyTrade event is obsolete but still part of the strategy surface.
+		Trades.TradeAdded += t => NewMyTrade?.Invoke(t);
+#pragma warning restore CS0618
 		Positions.NewPosition += OnNewPosition;
 		Positions.PositionChanged += OnPositionChanged;
 		Engine.PnLRefreshRequired += time =>

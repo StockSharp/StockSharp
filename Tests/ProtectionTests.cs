@@ -6,6 +6,107 @@ using StockSharp.Algo.Strategies.Protective;
 [TestClass]
 public class ProtectionTests : BaseTestClass
 {
+	private sealed class ReentryStrategy(bool immediate, Sides side) : Strategy
+	{
+		private int _fills;
+
+		protected override void OnStarted2(DateTime time)
+		{
+			base.OnStarted2(time);
+			_fills = 0;
+			StartProtection(new Unit(0.9m), new Unit(0.3m), useMarketOrders: true, isLocalStop: true);
+			SubscribeCandles(TimeSpan.FromMinutes(1).TimeFrame()).Bind(OnBar).Start();
+		}
+
+		private void OnBar(ICandleMessage candle)
+		{
+			if (candle.State != CandleStates.Finished)
+				return;
+
+			if (_fills == 0)
+			{
+				if (side == Sides.Buy)
+					BuyMarket(0.34m);
+				else
+					SellMarket(0.34m);
+			}
+			else if (!immediate && _fills == 2 && Position == 0)
+				Reenter();
+		}
+
+		protected override void OnOwnTradeReceived(MyTrade trade)
+		{
+			base.OnOwnTradeReceived(trade);
+			if (++_fills == 2 && immediate && Position == 0)
+				Reenter();
+		}
+
+		private void Reenter()
+		{
+			if (side == Sides.Buy)
+				SellMarket(0.68m);
+			else
+				BuyMarket(0.68m);
+		}
+	}
+
+	[TestMethod, Timeout(30_000, CooperativeCancellation = true)]
+	[CLSCompliant(false)]
+	[DataRow(Sides.Buy, true)]
+	[DataRow(Sides.Buy, false)]
+	[DataRow(Sides.Sell, true)]
+	[DataRow(Sides.Sell, false)]
+	public async Task ReentryAfterStopProtectsTheNewPosition(Sides side, bool immediate)
+	{
+		var start = new DateTime(2024, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+		var security = CreateProtectionSecurity("REVERSAL");
+		security.VolumeStep = 0.001m;
+		var portfolio = Portfolio.CreateSimulator();
+		var sign = side == Sides.Buy ? 1m : -1m;
+		var storage = Helper.MemorySystem.GetStorage(Helper.MemorySystem.GetSubTemp());
+		var frame = TimeSpan.FromMinutes(1);
+		var id = security.ToSecurityId();
+		var bars = Enumerable.Range(0, 9).Select(i =>
+		{
+			var time = start.AddMinutes(i);
+			var price = 100m - sign * 2 * (i / 3);
+			return new TimeFrameCandleMessage
+			{
+				SecurityId = id, TypedArg = frame, OpenTime = time, CloseTime = (time + frame).AddTicks(-1),
+				OpenPrice = price, HighPrice = price, LowPrice = price, ClosePrice = price,
+				TotalVolume = 1000, State = CandleStates.Finished,
+			};
+		});
+		await storage.GetTimeFrameCandleMessageStorage(id, frame).SaveAsync(bars, CancellationToken);
+		await using var connector = BacktestingTests.CreateDeterministicConnector(
+			new CollectionSecurityProvider([security]), new CollectionPortfolioProvider([portfolio]),
+			storage, start, start.AddMinutes(10));
+		using var strategy = new ReentryStrategy(immediate, side)
+		{
+			Connector = connector, Security = security, Portfolio = portfolio, WaitRulesOnStop = false,
+		};
+
+		var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		connector.StateChanged2 += state =>
+		{
+			if (state == ChannelStates.Stopped)
+				stopped.TrySetResult();
+		};
+		connector.Error += error => stopped.TrySetException(error);
+		strategy.Error += (_, error) => stopped.TrySetException(error);
+		strategy.Reset();
+		await strategy.StartAsync(CancellationToken);
+		connector.Connect();
+		await connector.StartAsync(CancellationToken);
+		await stopped.Task.WaitAsync(CancellationToken);
+
+		var trades = strategy.MyTrades.OrderBy(t => t.Order.TransactionId).ToArray();
+		var fills = trades.Select(t => t.GetPosition() * sign).ToArray();
+		IsTrue(fills.SequenceEqual([0.34m, -0.34m, -0.68m, 0.68m]), string.Join(", ", fills));
+		AreEqual(0m, strategy.Position);
+		IsTrue((trades[2].Trade.Price - trades[3].Trade.Price) * sign >= 0.9m);
+	}
+
 	[TestMethod]
 	[CLSCompliant(false)]
 	[DataRow(Sides.Buy, false, false)]
