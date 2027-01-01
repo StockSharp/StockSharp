@@ -245,8 +245,6 @@ public class GpuMacdSignalCalculator : GpuIndicatorCalculatorBase<MovingAverageC
 		float shortEma = 0f, longEma = 0f, signalEma = 0f;
 		var macdCount = 0;
 
-		byte prevFormed = 0;
-
 		for (var i = 0; i < len; i++)
 		{
 			var c = flatCandles[offset + i];
@@ -316,9 +314,8 @@ public class GpuMacdSignalCalculator : GpuIndicatorCalculatorBase<MovingAverageC
 					result.Signal = float.NaN;
 			}
 
-			result.IsFormed = prevFormed;
+			result.IsFormed = curFormed;
 			flatResults[resIndex] = result;
-			prevFormed = curFormed;
 		}
 	}
 }

@@ -238,8 +238,6 @@ public class GpuIchimokuCalculator : GpuIndicatorCalculatorBase<Ichimoku, GpuIch
 
 				var arr = new GpuIchimokuResult[len];
 
-				byte prevFormed = 0;
-
 				for (var i = 0; i < len; i++)
 				{
 					var globalIdx = offsetBase + i;
@@ -302,10 +300,9 @@ public class GpuIchimokuCalculator : GpuIndicatorCalculatorBase<Ichimoku, GpuIch
 					res.SenkouBIsFormed = (byte)(senkouBFormed ? 1 : 0);
 					res.ChinkouIsFormed = (byte)(chinkouFormed ? 1 : 0);
 					byte curFormed = (byte)((tenkanFormed && kijunFormed && senkouAFormed && senkouBFormed && chinkouFormed) ? 1 : 0);
-					res.IsFormed = prevFormed;
+					res.IsFormed = curFormed;
 
 					arr[i] = res;
-					prevFormed = curFormed;
 				}
 
 				result[s][p] = arr;

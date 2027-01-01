@@ -244,7 +244,13 @@ public partial class IndicatorTests : BaseTestClass
 		actual.Length.AssertEqual(expected.Length);
 
 		for (var i = 0; i < expected.Length; i++)
+		{
+			// A GPU series must become ready on exactly the same bar as the CPU series.
+			if (checkExtended && actual[i].IsFormed != expected[i].IsFormed)
+				actual[i].IsFormed.AssertEqual(expected[i].IsFormed, $"{indName} bar {i}");
+
 			CompareValue(actual[i], expected[i], indName, checkExtended, gpuTolerance);
+		}
 	}
 
 	private static IEnumerable<IndicatorType> GetIndicatorTypes()

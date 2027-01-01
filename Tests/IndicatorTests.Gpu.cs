@@ -384,6 +384,83 @@ partial class IndicatorTests
 		cpuValues[^1].ToDecimal().AssertEqual(1m, "the final EMA and MACD slopes are both positive");
 	}
 
+	/// <summary>
+	/// A complete window must be usable even when the series ends on that bar.
+	/// </summary>
+	/// <param name="length">Number of bars in the Donchian window.</param>
+	[TestMethod]
+	[DataRow(2)]
+	[DataRow(20)]
+	[DataRow(55)]
+	public void GpuDonchianFormsOnLastRequiredBar(int length)
+	{
+		var start = new DateTime(2020, 1, 1).UtcKind();
+		var bars = Enumerable.Range(0, length)
+			.Select(i => new GpuCandle(start.AddMinutes(i), 100m, 101m + i, 99m - i, 100m, 1m))
+			.ToArray();
+		var (context, accelerator) = GetGpu();
+		GpuDonchianChannelsResult[] results;
+
+		using (_gpuLock.EnterScope())
+			results = new GpuDonchianChannelsCalculator(context, accelerator).Calculate([bars], [new(length)])[0][0];
+
+		results.Length.AssertEqual(length);
+
+		for (var i = 0; i < length - 1; i++)
+			results[i].IsFormed.AssertEqual((byte)0, $"bar {i}");
+
+		results[^1].IsFormed.AssertEqual((byte)1);
+		results[^1].Upper.AssertEqual(100f + length);
+		results[^1].Lower.AssertEqual(100f - length);
+		results[^1].Middle.AssertEqual(100f);
+	}
+
+	/// <summary>
+	/// Both an unchanged price and balanced gains and losses start the RSI component at 50.
+	/// </summary>
+	/// <param name="move">Size of the rise before the price returns to its starting point.</param>
+	[TestMethod]
+	[DataRow(0)]
+	[DataRow(1)]
+	public void GpuCompositeIndicatorsStartWithNeutralRsi(int move)
+	{
+		var start = new DateTime(2020, 1, 1).UtcKind();
+		decimal[] prices = [100m, 100m + move, 100m, 100m];
+		var candles = prices.Select((price, i) => new TimeFrameCandleMessage
+		{
+			OpenTime = start.AddMinutes(i),
+			OpenPrice = price,
+			HighPrice = price,
+			LowPrice = price,
+			ClosePrice = price,
+			TotalVolume = 1m,
+			State = CandleStates.Finished,
+		}).ToArray();
+		var bars = candles.Select(c => new GpuCandle(c.OpenTime, c.OpenPrice, c.HighPrice, c.LowPrice, c.ClosePrice, c.TotalVolume)).ToArray();
+		var connors = new ConnorsRSI { RSIPeriod = 2, StreakRSIPeriod = 2, ROCRSIPeriod = 2 };
+		var momentum = new CompositeMomentum(new() { Length = 2 }, new() { Length = 2 }, new() { Length = 2 },
+			new() { Length = 2 }, new() { Length = 2 }, new() { Length = 1 });
+		var connorsParams = new GpuConnorsRsiParams();
+		connorsParams.FromIndicator(connors);
+		var momentumParams = new GpuCompositeMomentumParams();
+		momentumParams.FromIndicator(momentum);
+		var (context, accelerator) = GetGpu();
+		GpuConnorsRsiResult[] crsi;
+		GpuCompositeMomentumResult[] composite;
+
+		using (_gpuLock.EnterScope())
+		{
+			crsi = new GpuConnorsRsiCalculator(context, accelerator).Calculate([bars], [connorsParams])[0][0];
+			composite = new GpuCompositeMomentumCalculator(context, accelerator).Calculate([bars], [momentumParams])[0][0];
+		}
+
+		crsi[2].Rsi.AssertEqual(50f);
+		crsi[2].RocRsi.AssertEqual(50f);
+		composite[2].CompositeLine.AssertEqual(0f);
+		CompareValues([.. crsi.Select(r => r.ToValue(connors))], [.. candles.Select(c => connors.Process(c))], connors.ToString(), true, 0.0001m);
+		CompareValues([.. composite.Select(r => r.ToValue(momentum))], [.. candles.Select(c => momentum.Process(c))], momentum.ToString(), true, 0.0001m);
+	}
+
 	[TestMethod]
 	public void GpuFisherTracksRollingMediansAndLaggedSignal()
 	{

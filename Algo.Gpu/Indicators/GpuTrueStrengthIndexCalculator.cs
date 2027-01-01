@@ -279,8 +279,6 @@ public class GpuTrueStrengthIndexCalculator : GpuIndicatorCalculatorBase<TrueStr
 		var alphaSecond = 2f / (secondLength + 1f);
 		var alphaSignal = 2f / (signalLength + 1f);
 
-		byte prevFormed = 0;
-
 		for (var i = 0; i < len; i++)
 		{
 			var globalIdx = offset + i;
@@ -362,9 +360,8 @@ public class GpuTrueStrengthIndexCalculator : GpuIndicatorCalculatorBase<TrueStr
 				curFormed = (byte)(signalFormed ? 1 : 0);
 			}
 
-			output.IsFormed = prevFormed;
+			output.IsFormed = curFormed;
 			flatResults[resultIndex] = output;
-			prevFormed = curFormed;
 			prevPrice = price;
 		}
 	}

@@ -248,8 +248,6 @@ public class GpuStochasticOscillatorCalculator : GpuIndicatorCalculatorBase<Stoc
 
 		float dSum = 0f;
 
-		byte prevFormed = 0;
-
 		for (var i = 0; i < len; i++)
 		{
 			var globalIdx = offset + i;
@@ -301,9 +299,8 @@ public class GpuStochasticOscillatorCalculator : GpuIndicatorCalculatorBase<Stoc
 				}
 			}
 
-			result.IsFormed = prevFormed;
+			result.IsFormed = curFormed;
 			flatResults[resBase + globalIdx] = result;
-			prevFormed = curFormed;
 		}
 	}
 }

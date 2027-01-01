@@ -243,11 +243,6 @@ public class GpuDirectionalIndexCalculator : GpuIndicatorCalculatorBase<Directio
 		float prevHigh = flatCandles[offset].High;
 		float prevLow = flatCandles[offset].Low;
 
-		// Track whether ATR and DM MAs were formed BEFORE current bar processing (1-bar delay)
-		byte atrWasFormed = 0;
-		byte dmWasFormed = 0;
-		byte prevFormed = 0;
-
 		for (var i = 0; i < len; i++)
 		{
 			var candle = flatCandles[offset + i];
@@ -255,8 +250,8 @@ public class GpuDirectionalIndexCalculator : GpuIndicatorCalculatorBase<Directio
 			var low = candle.Low;
 			var close = candle.Close;
 
-			// Check formed state from PREVIOUS bar (before processing current bar)
-			byte curFormed = (byte)(atrWasFormed == 1 && dmWasFormed == 1 ? 1 : 0);
+			// DiPart checks both Wilder averages before consuming the current candle.
+			byte curFormed = (byte)(atrCount >= length && dmCount >= length ? 1 : 0);
 
 			// Compute TrueRange (matches CPU TrueRange)
 			float tr;
@@ -288,7 +283,7 @@ public class GpuDirectionalIndexCalculator : GpuIndicatorCalculatorBase<Directio
 					Dx = float.NaN,
 					PlusDi = float.NaN,
 					MinusDi = float.NaN,
-					IsFormed = prevFormed,
+					IsFormed = 0,
 				};
 			}
 			else
@@ -319,15 +314,10 @@ public class GpuDirectionalIndexCalculator : GpuIndicatorCalculatorBase<Directio
 					Dx = dx,
 					PlusDi = plusDi,
 					MinusDi = minusDi,
-					IsFormed = prevFormed,
+					IsFormed = curFormed,
 				};
 			}
 
-			// Update formed tracking AFTER processing (for next bar's prevFormed)
-			atrWasFormed = (byte)(atrCount >= length ? 1 : 0);
-			dmWasFormed = (byte)(dmCount >= length ? 1 : 0);
-
-			prevFormed = curFormed;
 			prevClose = close;
 			prevHigh = high;
 			prevLow = low;

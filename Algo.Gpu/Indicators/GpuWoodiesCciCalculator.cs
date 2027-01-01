@@ -263,14 +263,6 @@ public class GpuWoodiesCciCalculator : GpuIndicatorCalculatorBase<WoodiesCCI, Gp
 		var cciValue = ComputeCci(flatCandles, globalIdx, offset, cciLength, out var cciIsFormed);
 		var smaValue = ComputeSmaOfCci(flatCandles, globalIdx, offset, cciLength, smaLength, cciValue, cciIsFormed, out var smaIsFormed);
 
-		byte prevFormed = 0;
-		if (candleIdx > 0)
-		{
-			var prevGlobalIdx = globalIdx - 1;
-			var prevCci = ComputeCci(flatCandles, prevGlobalIdx, offset, cciLength, out var prevCciIsFormed);
-			ComputeSmaOfCci(flatCandles, prevGlobalIdx, offset, cciLength, smaLength, prevCci, prevCciIsFormed, out prevFormed);
-		}
-
 		flatResults[resIndex] = new()
 		{
 			Time = candle.Time,
@@ -278,7 +270,7 @@ public class GpuWoodiesCciCalculator : GpuIndicatorCalculatorBase<WoodiesCCI, Gp
 			Sma = smaValue,
 			CciIsFormed = cciIsFormed,
 			SmaIsFormed = smaIsFormed,
-			IsFormed = prevFormed,
+			IsFormed = smaIsFormed,
 		};
 	}
 

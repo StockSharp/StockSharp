@@ -152,63 +152,76 @@ public class GpuRelativeStrengthIndexCalculator : GpuIndicatorCalculatorBase<Rel
 
 		var priceType = (Level1Fields)prm.PriceType;
 
-		var firstCandle = flatCandles[offset];
-		var prevPrice = ExtractPrice(firstCandle, priceType);
+		var rsi = new GpuRsiState();
 
-		var resIndexFirst = paramIdx * flatCandles.Length + offset;
-		flatResults[resIndexFirst] = new GpuIndicatorResult { Time = firstCandle.Time, Value = float.NaN, IsFormed = 0 };
-
-		float gainSum = 0f, lossSum = 0f;
-		float avgGain = 0f, avgLoss = 0f;
-		float prevRsi = 50f;
-
-		for (var i = 1; i < len; i++)
+		for (var i = 0; i < len; i++)
 		{
 			var globalIdx = offset + i;
 			var candle = flatCandles[globalIdx];
-			var price = ExtractPrice(candle, priceType);
-
-			var delta = price - prevPrice;
-			var gain = delta > 0f ? delta : 0f;
-			var loss = delta < 0f ? -delta : 0f;
-
-			if (i <= L)
+			var value = rsi.Update(ExtractPrice(candle, priceType), L);
+			flatResults[paramIdx * flatCandles.Length + globalIdx] = new GpuIndicatorResult
 			{
-				gainSum += gain;
-				lossSum += loss;
-				if (i == L)
-				{
-					avgGain = gainSum / L;
-					avgLoss = lossSum / L;
-				}
-			}
-			else
-			{
-				avgGain = ((avgGain * (L - 1)) + gain) / L;
-				avgLoss = ((avgLoss * (L - 1)) + loss) / L;
-			}
-
-			var resIndex = paramIdx * flatCandles.Length + globalIdx;
-			var result = new GpuIndicatorResult { Time = candle.Time, Value = float.NaN, IsFormed = 0 };
-
-			if (i >= L)
-			{
-				// CPU formula: rsi = 100 * avgGain / (avgGain + avgLoss)
-				// When sum == 0 (no movement): return prevResult ?? 50
-				var sum = avgGain + avgLoss;
-				float value;
-				if (sum == 0f)
-					value = prevRsi;
-				else
-					value = 100f * avgGain / sum;
-
-				prevRsi = value;
-				result.Value = value;
-				result.IsFormed = 1;
-			}
-
-			flatResults[resIndex] = result;
-			prevPrice = price;
+				Time = candle.Time,
+				Value = value,
+				IsFormed = (byte)(float.IsNaN(value) ? 0 : 1),
+			};
 		}
+	}
+}
+
+/// <summary>
+/// Wilder RSI for a single input stream, shared by standalone and composite GPU indicators.
+/// </summary>
+internal struct GpuRsiState
+{
+	private bool _initialized;
+	private float _previous;
+	private float _gain;
+	private float _loss;
+	private float _lastRsi;
+	private int _changes;
+
+	internal float Update(float value, int length)
+	{
+		if (!_initialized)
+		{
+			_previous = value;
+			_lastRsi = 50f;
+			_initialized = true;
+			return float.NaN;
+		}
+
+		var delta = value - _previous;
+		_previous = value;
+		var gain = delta > 0f ? delta : 0f;
+		var loss = delta < 0f ? -delta : 0f;
+
+		if (_changes < length)
+		{
+			_gain += gain;
+			_loss += loss;
+
+			if (++_changes < length)
+				return float.NaN;
+
+			_gain /= length;
+			_loss /= length;
+		}
+		else
+		{
+			_gain = (_gain * (length - 1) + gain) / length;
+			_loss = (_loss * (length - 1) + loss) / length;
+
+			// A flat bar keeps the last RSI, including when a one-period average drops to zero.
+			if (delta == 0f)
+				return _lastRsi;
+		}
+
+		var sum = _gain + _loss;
+
+		if (sum != 0f)
+			_lastRsi = 100f * _gain / sum;
+
+		return _lastRsi;
 	}
 }

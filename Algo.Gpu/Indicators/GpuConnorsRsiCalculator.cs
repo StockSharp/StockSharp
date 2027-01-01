@@ -252,34 +252,15 @@ public class GpuConnorsRsiCalculator : GpuIndicatorCalculatorBase<ConnorsRSI, Gp
 
 		var totalCandles = flatCandles.Length;
 
-		var hasPrevPrice = false;
-		var prevPrice = 0f;
-		var rsiAvgGain = 0f;
-		var rsiAvgLoss = 0f;
-		var rsiWarmup = 0;
-		var rsiFormed = false;
+		var rsi = new GpuRsiState();
+		var streakRsi = new GpuRsiState();
+		var rocRsi = new GpuRsiState();
 
 		var hasPrevStreakBase = false;
 		var prevStreakBase = 1f;
 		var prevPriceForStreak = 0f;
 
-		var hasPrevStreakValue = false;
-		var prevStreakValue = 0f;
-		var streakAvgGain = 0f;
-		var streakAvgLoss = 0f;
-		var streakWarmup = 0;
-		var streakFormed = false;
-
-		var hasPrevRocValue = false;
-		var prevRocValue = 0f;
-		var rocAvgGain = 0f;
-		var rocAvgLoss = 0f;
-		var rocWarmup = 0;
-		var rocFormed = false;
-
-		// CPU uses one-bar delay: the output value captures IsFormed BEFORE it is set.
-		// So we track whether the indicator was formed on the previous bar.
-		var wasFormed = false;
+		var formed = false;
 
 		for (var i = 0; i < len; i++)
 		{
@@ -308,9 +289,8 @@ public class GpuConnorsRsiCalculator : GpuIndicatorCalculatorBase<ConnorsRSI, Gp
 					streak = 0f;
 			}
 
-			var rsiValue = UpdateRsi(price, rsiLen, ref hasPrevPrice, ref prevPrice, ref rsiAvgGain, ref rsiAvgLoss, ref rsiWarmup, ref rsiFormed);
-
-			var updownValue = UpdateRsi(streak, streakLen, ref hasPrevStreakValue, ref prevStreakValue, ref streakAvgGain, ref streakAvgLoss, ref streakWarmup, ref streakFormed);
+			result.Rsi = rsi.Update(price, rsiLen);
+			result.UpDownRsi = streakRsi.Update(streak, streakLen);
 
 			// CPU Momentum produces values from bar 0 using oldest available price.
 			// Buffer[0] = price at bar max(0, i - rocLength).
@@ -322,102 +302,21 @@ public class GpuConnorsRsiCalculator : GpuIndicatorCalculatorBase<ConnorsRSI, Gp
 					rocValue = (price - pastPrice) / pastPrice * 100f;
 			}
 
-			// RocRsi is always fed from bar 0 (matching CPU behavior).
-			var rocRsiValue = float.NaN;
 			if (!float.IsNaN(rocValue))
-			{
-				rocRsiValue = UpdateRsi(rocValue, rocRsiLen, ref hasPrevRocValue, ref prevRocValue, ref rocAvgGain, ref rocAvgLoss, ref rocWarmup, ref rocFormed);
-			}
+				result.RocRsi = rocRsi.Update(rocValue, rocRsiLen);
 
-			if (!float.IsNaN(rsiValue))
-				result.Rsi = rsiValue;
-
-			if (!float.IsNaN(updownValue))
-				result.UpDownRsi = updownValue;
-
-			if (!float.IsNaN(rocRsiValue))
-				result.RocRsi = rocRsiValue;
-
-			// CPU IsFormed uses one-bar delay: the output value captures the
-			// indicator's IsFormed from BEFORE the current bar's processing sets it.
-			// Track with wasFormed to replicate this behavior.
-			if (wasFormed)
-				result.IsFormed = 1;
-
-			// CPU condition: !rocValue.IsEmpty && Rsi.IsFormed && UpDownRsi.IsFormed && RocRsi.IsFormed && _roc.IsFormed
-			// _roc.IsFormed = Momentum.Buffer.Count > Length, true when i >= rocLength.
-			if (!wasFormed && rsiFormed && streakFormed && rocFormed && i >= rocLength && !float.IsNaN(rocValue))
-				wasFormed = true;
-
-			if (!float.IsNaN(result.Rsi) && !float.IsNaN(result.UpDownRsi) && !float.IsNaN(result.RocRsi))
+			if (i >= rocLength && !float.IsNaN(result.Rsi) && !float.IsNaN(result.UpDownRsi) && !float.IsNaN(result.RocRsi))
 			{
 				result.Crsi = (result.Rsi + result.UpDownRsi + result.RocRsi) / 3f;
+				formed = true;
 			}
 
+			result.IsFormed = (byte)(formed ? 1 : 0);
 			flatResults[paramIdx * totalCandles + candleIndex] = result;
 
 			hasPrevStreakBase = true;
 			prevStreakBase = streak;
 			prevPriceForStreak = price;
 		}
-	}
-
-	private static float UpdateRsi(
-		float value,
-		int length,
-		ref bool hasPrevValue,
-		ref float prevValue,
-		ref float avgGain,
-		ref float avgLoss,
-		ref int warmupCount,
-		ref bool formed)
-	{
-		if (length <= 0)
-			length = 1;
-
-		if (!hasPrevValue)
-		{
-			prevValue = value;
-			hasPrevValue = true;
-			return float.NaN;
-		}
-
-		var delta = value - prevValue;
-		var gain = delta > 0f ? delta : 0f;
-		var loss = delta < 0f ? -delta : 0f;
-
-		if (!formed)
-		{
-			avgGain += gain;
-			avgLoss += loss;
-			warmupCount++;
-
-			if (warmupCount >= length)
-			{
-				avgGain /= length;
-				avgLoss /= length;
-				formed = true;
-			}
-		}
-		else
-		{
-			avgGain = (avgGain * (length - 1) + gain) / length;
-			avgLoss = (avgLoss * (length - 1) + loss) / length;
-		}
-
-		prevValue = value;
-
-		if (!formed)
-			return float.NaN;
-
-		if (avgLoss == 0f)
-			return 100f;
-
-		var rs = avgGain / avgLoss;
-
-		if (rs == 1f)
-			return 0f;
-
-		return 100f - (100f / (1f + rs));
 	}
 }

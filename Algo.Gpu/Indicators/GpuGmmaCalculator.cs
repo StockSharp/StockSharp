@@ -438,8 +438,7 @@ public class GpuGmmaCalculator : GpuIndicatorCalculatorBase<GuppyMultipleMovingA
 					var globalIdx = seriesOffsets[s] + i;
 					var resIdx = p * totalSize + globalIdx;
 					arr[i] = flatResults[resIdx];
-					// CPU-side IsFormed: one-bar delayed formed (BaseComplexIndicator pattern)
-					arr[i].IsFormed = i >= maxLen ? 1 : 0;
+					arr[i].IsFormed = i >= maxLen - 1 ? 1 : 0;
 				}
 				result[s][p] = arr;
 			}

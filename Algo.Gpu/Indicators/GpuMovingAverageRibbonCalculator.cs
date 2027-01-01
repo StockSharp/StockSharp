@@ -415,8 +415,6 @@ public class GpuMovingAverageRibbonCalculator : GpuIndicatorCalculatorBase<Movin
 			}
 		}
 
-		// Set IsFormed: CPU uses prevFormed pattern for complex indicators
-		byte prevFormed = 0;
 		for (var i = 0; i < len; i++)
 		{
 			var globalIdx = offset + i;
@@ -435,9 +433,8 @@ public class GpuMovingAverageRibbonCalculator : GpuIndicatorCalculatorBase<Movin
 				}
 			}
 
-			res.IsFormed = prevFormed;
+			res.IsFormed = allFormed;
 			flatResults[resIndex] = res;
-			prevFormed = allFormed;
 		}
 	}
 }

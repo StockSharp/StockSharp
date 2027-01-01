@@ -212,8 +212,6 @@ public class GpuAroonCalculator : GpuIndicatorCalculatorBase<Aroon, GpuAroonPara
 		var minLow = float.MaxValue;
 		var minAge = 0;
 		var bufCount = 0;
-		// Complex indicator delay: value.IsFormed is captured BEFORE inner processing
-		byte prevFormed = 0;
 
 		for (var i = 0; i < len; i++)
 		{
@@ -287,7 +285,7 @@ public class GpuAroonCalculator : GpuIndicatorCalculatorBase<Aroon, GpuAroonPara
 				bufCount++;
 			}
 
-			if (prevFormed != 0)
+			if (bufCount >= L)
 			{
 				flatResults[resIndex] = new GpuAroonResult
 				{
@@ -307,9 +305,6 @@ public class GpuAroonCalculator : GpuIndicatorCalculatorBase<Aroon, GpuAroonPara
 					IsFormed = 0,
 				};
 			}
-
-			if (bufCount >= L)
-				prevFormed = 1;
 		}
 	}
 }

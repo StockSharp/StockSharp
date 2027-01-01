@@ -261,8 +261,6 @@ public class GpuAdxCalculator : GpuIndicatorCalculatorBase<AverageDirectionalInd
 		// DX.IsFormed is sticky once true.
 		byte dxFormed = 0;
 
-		byte prevFormed = 0;
-
 		for (int i = 0; i < len; i++)
 		{
 			var c = flatCandles[offset + i];
@@ -300,7 +298,7 @@ public class GpuAdxCalculator : GpuIndicatorCalculatorBase<AverageDirectionalInd
 					Adx = float.NaN,
 					PlusDi = float.NaN,
 					MinusDi = float.NaN,
-					IsFormed = prevFormed
+					IsFormed = 0
 				};
 			}
 			else
@@ -347,7 +345,7 @@ public class GpuAdxCalculator : GpuIndicatorCalculatorBase<AverageDirectionalInd
 						Adx = adxValue,
 						PlusDi = plusDi,
 						MinusDi = minusDi,
-						IsFormed = prevFormed
+						IsFormed = (byte)(adxCount >= L ? 1 : 0)
 					};
 				}
 				else
@@ -358,16 +356,11 @@ public class GpuAdxCalculator : GpuIndicatorCalculatorBase<AverageDirectionalInd
 						Adx = float.NaN,
 						PlusDi = plusDi,
 						MinusDi = minusDi,
-						IsFormed = prevFormed
+						IsFormed = 0
 					};
 				}
 			}
 
-			// ADX overall formed: DX must be formed AND ADX MA must be formed
-			// This matches CPU: CalcIsFormed = InnerIndicators.All(i => i.IsFormed)
-			byte curFormed = (byte)(dxFormed == 1 && adxCount >= L ? 1 : 0);
-
-			prevFormed = curFormed;
 			prevClose = close;
 			prevHigh = high;
 			prevLow = low;

@@ -244,8 +244,6 @@ public class GpuWaveTrendOscillatorCalculator : GpuIndicatorCalculatorBase<WaveT
 		double wt2Sum = 0d;
 		var validWtCount = 0;
 
-		byte prevFormed = 0;
-
 		for (var i = 0; i < len; i++)
 		{
 			var globalIdx = offset + i;
@@ -321,9 +319,8 @@ public class GpuWaveTrendOscillatorCalculator : GpuIndicatorCalculatorBase<WaveT
 				}
 			}
 
-			result.IsFormed = prevFormed;
+			result.IsFormed = curFormed;
 			flatResults[resIndex] = result;
-			prevFormed = curFormed;
 		}
 	}
 }

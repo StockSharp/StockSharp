@@ -246,13 +246,7 @@ public class GpuCompositeMomentumCalculator : GpuIndicatorCalculatorBase<Composi
 
 		var baseIndex = paramIdx * flatCandles.Length;
 
-		float prevPrice = 0f;
-		var hasPrevPrice = false;
-
-		float gainSum = 0f, lossSum = 0f;
-		float avgGain = 0f, avgLoss = 0f;
-		var rsiSamples = 0;
-		var rsiReady = false;
+		var rsi = new GpuRsiState();
 
 		float emaFastPrev = 0f, emaFastSum = 0f;
 		var emaFastCount = 0;
@@ -262,8 +256,6 @@ public class GpuCompositeMomentumCalculator : GpuIndicatorCalculatorBase<Composi
 
 		float smaSum = 0f;
 		var smaCount = 0;
-
-		byte prevFormed = 0;
 
 		for (var i = 0; i < len; i++)
 		{
@@ -287,46 +279,7 @@ public class GpuCompositeMomentumCalculator : GpuIndicatorCalculatorBase<Composi
 					longRoc = (price - prevLong) / prevLong * 100f;
 			}
 
-			float rsiValue = float.NaN;
-			if (hasPrevPrice)
-			{
-				var delta = price - prevPrice;
-				var gain = delta > 0f ? delta : 0f;
-				var loss = delta < 0f ? -delta : 0f;
-
-				if (!rsiReady)
-				{
-					gainSum += gain;
-					lossSum += loss;
-					rsiSamples++;
-
-					if (rsiSamples >= rsiLen)
-					{
-						avgGain = gainSum / rsiLen;
-						avgLoss = lossSum / rsiLen;
-						rsiReady = true;
-					}
-				}
-				else
-				{
-					avgGain = (avgGain * (rsiLen - 1) + gain) / rsiLen;
-					avgLoss = (avgLoss * (rsiLen - 1) + loss) / rsiLen;
-				}
-
-				var curGain = rsiReady ? avgGain : gainSum / rsiLen;
-				var curLoss = rsiReady ? avgLoss : lossSum / rsiLen;
-
-				if (curLoss == 0f)
-					rsiValue = 100f;
-				else
-				{
-					var rs = curGain / curLoss;
-					rsiValue = rs == 1f ? 0f : 100f - 100f / (1f + rs);
-				}
-			}
-
-			prevPrice = price;
-			hasPrevPrice = true;
+			var rsiValue = rsi.Update(price, rsiLen);
 
 			float emaFastValue;
 			if (emaFastLen <= 1)
@@ -374,7 +327,6 @@ public class GpuCompositeMomentumCalculator : GpuIndicatorCalculatorBase<Composi
 
 			var roc1Ready = i >= shortLen;
 			var roc2Ready = i >= longLen;
-			var rsiFormed = rsiReady && rsiSamples >= rsiLen;
 			var emaFastFormed = emaFastLen <= 1 ? i >= 0 : emaFastCount >= emaFastLen;
 			var emaSlowFormed = emaSlowLen <= 1 ? i >= 0 : emaSlowCount >= emaSlowLen;
 
@@ -382,7 +334,7 @@ public class GpuCompositeMomentumCalculator : GpuIndicatorCalculatorBase<Composi
 			var smaValue = float.NaN;
 			byte curFormed = 0;
 
-			if (roc1Ready && roc2Ready && rsiFormed && emaFastFormed && emaSlowFormed && !shortRoc.IsNaN() && !longRoc.IsNaN() && !rsiValue.IsNaN())
+			if (roc1Ready && roc2Ready && emaFastFormed && emaSlowFormed && !shortRoc.IsNaN() && !longRoc.IsNaN() && !rsiValue.IsNaN())
 			{
 				var normalizedShort = shortRoc / 100f;
 				var normalizedLong = longRoc / 100f;
@@ -422,10 +374,8 @@ public class GpuCompositeMomentumCalculator : GpuIndicatorCalculatorBase<Composi
 				Time = candle.Time,
 				CompositeLine = compositeLine,
 				Sma = smaValue,
-				IsFormed = prevFormed,
+				IsFormed = curFormed,
 			};
-
-			prevFormed = curFormed;
 		}
 	}
 }

@@ -311,7 +311,7 @@ public class GpuConstanceBrownCompositeIndexCalculator : GpuIndicatorCalculatorB
 		int slowCount = 0, slowHead = 0;
 		float slowSum = 0f;
 
-		byte prevFormed = 0;
+		byte formed = 0;
 
 		for (int i = 0; i < len; i++)
 		{
@@ -490,15 +490,11 @@ public class GpuConstanceBrownCompositeIndexCalculator : GpuIndicatorCalculatorB
 			outVal.Fast = fast;
 			outVal.Slow = slow;
 
-			// CPU: IsFormed is captured BEFORE OnProcess sets it (one-bar delay pattern).
-			// The result's IsFormed = indicator.IsFormed at construction time,
-			// then OnProcess sets indicator.IsFormed = true when FastSma && SlowSma are formed.
-			// So the result at the transition bar has IsFormed=false, next bar has IsFormed=true.
-			outVal.IsFormed = prevFormed;
-			flatResults[resIndex] = outVal;
+			if (!float.IsNaN(fast) && !float.IsNaN(slow))
+				formed = 1;
 
-			if (prevFormed == 0 && !float.IsNaN(fast) && !float.IsNaN(slow))
-				prevFormed = 1;
+			outVal.IsFormed = formed;
+			flatResults[resIndex] = outVal;
 
 			prevPrice = price;
 			prevPriceShort = price;

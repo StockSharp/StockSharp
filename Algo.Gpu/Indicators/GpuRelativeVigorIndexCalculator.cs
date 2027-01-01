@@ -221,8 +221,6 @@ public class GpuRelativeVigorIndexCalculator : GpuIndicatorCalculatorBase<Relati
 
 		var avgValidCount = 0;
 
-		byte prevFormed = 0;
-
 		for (var i = 0; i < len; i++)
 		{
 			var globalIdx = offset + i;
@@ -289,9 +287,8 @@ public class GpuRelativeVigorIndexCalculator : GpuIndicatorCalculatorBase<Relati
 				Time = candle.Time,
 				Average = averageValue,
 				Signal = curFormed == 1 ? signalValue : float.NaN,
-				IsFormed = prevFormed,
+				IsFormed = curFormed,
 			};
-			prevFormed = curFormed;
 		}
 	}
 }

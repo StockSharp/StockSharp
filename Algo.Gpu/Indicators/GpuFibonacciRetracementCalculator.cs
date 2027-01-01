@@ -231,16 +231,12 @@ public class GpuFibonacciRetracementCalculator : GpuIndicatorCalculatorBase<Fibo
 				lowest = c.Low;
 		}
 
-		// Complex indicator delay: FibonacciLevel inner indicators become formed at bar 0,
-		// but value captures IsFormed before inner processing, so formed at bar 1.
-		var formed = candleIdx >= 1 ? (byte)1 : (byte)0;
-
 		flatResults[resIndex] = new GpuFibonacciRetracementResult
 		{
 			Time = candle.Time,
 			HighestHigh = highest,
 			LowestLow = lowest,
-			IsFormed = formed,
+			IsFormed = 1,
 		};
 	}
 }

@@ -262,8 +262,6 @@ public class GpuPercentageVolumeOscillatorCalculator : GpuIndicatorCalculatorBas
 		float prevShort = 0f;
 		float prevLong = 0f;
 
-		byte prevFormed = 0;
-
 		for (var i = 0; i < len; i++)
 		{
 			var candle = flatCandles[offset + i];
@@ -338,9 +336,8 @@ public class GpuPercentageVolumeOscillatorCalculator : GpuIndicatorCalculatorBas
 				Pvo = pvo,
 				ShortIsFormed = shortIsFormed,
 				LongIsFormed = longIsFormed,
-				IsFormed = prevFormed,
+				IsFormed = curFormed,
 			};
-			prevFormed = curFormed;
 		}
 	}
 }

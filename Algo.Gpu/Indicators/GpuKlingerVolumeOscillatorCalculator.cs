@@ -243,8 +243,6 @@ public class GpuKlingerVolumeOscillatorCalculator : GpuIndicatorCalculatorBase<K
 		var longPrev = 0f;
 		var prevHlc = 0f;
 
-		byte prevFormed = 0;
-
 		for (var i = 0; i < len; i++)
 		{
 			var candle = flatCandles[offset + i];
@@ -292,10 +290,9 @@ public class GpuKlingerVolumeOscillatorCalculator : GpuIndicatorCalculatorBase<K
 				Short = shortValue,
 				Long = longValue,
 				Oscillator = oscValue,
-				IsFormed = prevFormed,
+				IsFormed = curFormed,
 			};
 
-			prevFormed = curFormed;
 			prevHlc = hlc;
 		}
 	}

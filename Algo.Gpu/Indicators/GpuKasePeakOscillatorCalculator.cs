@@ -247,8 +247,6 @@ public class GpuKasePeakOscillatorCalculator : GpuIndicatorCalculatorBase<KasePe
 
 		var totalCandles = flatCandles.Length;
 
-		byte prevFormed = 0;
-
 		for (var i = 0; i < len; i++)
 		{
 			var globalIdx = offset + i;
@@ -344,9 +342,7 @@ public class GpuKasePeakOscillatorCalculator : GpuIndicatorCalculatorBase<KasePe
 				result.LongTerm = longOsc;
 				result.ShortIsFormed = shortFormed;
 				result.LongIsFormed = longFormed;
-				result.IsFormed = prevFormed;
-
-				prevFormed = curFormed;
+				result.IsFormed = curFormed;
 			}
 
 			flatResults[resIndex] = result;
