@@ -752,7 +752,6 @@ public static partial class StorageHelper
 		}
 
 		var secId = subscription.SecurityId;
-		var transactionId = subscription.TransactionId;
 
 		// The processor advances the upstream start to the last item served. When the cache begins
 		// after the requested start, leave the initial online candle backfill to the upstream adapter.
@@ -783,14 +782,14 @@ public static partial class StorageHelper
 			if (skip > 0)
 				messages = messages.Skip((int)skip);
 
-			await foreach (var msg in LoadMessagesAsyncCore(messages, subscription.Count, transactionId, filter, context, cancellationToken))
+			await foreach (var msg in LoadMessagesAsyncCore(messages, subscription, filter, context, cancellationToken))
 				yield return msg;
 		}
 
 		async IAsyncEnumerable<Message> LoadFromEnumerable<TMessage>(IAsyncEnumerable<TMessage> messages, Func<TMessage, bool> filter = null)
 			where TMessage : Message, ISubscriptionIdMessage, IServerTimeMessage
 		{
-			await foreach (var msg in LoadMessagesAsyncCore(messages, subscription.Count, transactionId, filter, context, cancellationToken))
+			await foreach (var msg in LoadMessagesAsyncCore(messages, subscription, filter, context, cancellationToken))
 				yield return msg;
 		}
 
@@ -1200,8 +1199,7 @@ public static partial class StorageHelper
 
 	private static async IAsyncEnumerable<Message> LoadMessagesAsyncCore<TMessage>(
 		IAsyncEnumerable<TMessage> messages,
-		long? count,
-		long transactionId,
+		MarketDataMessage subscription,
 		Func<TMessage, bool> filter,
 		StorageLoadContext context,
 		[EnumeratorCancellation] CancellationToken cancellationToken)
@@ -1209,6 +1207,9 @@ public static partial class StorageHelper
 	{
 		if (messages == null)
 			throw new ArgumentNullException(nameof(messages));
+
+		var count = subscription.Count;
+		var transactionId = subscription.TransactionId;
 
 		if (count <= 0)
 			yield break;
@@ -1226,6 +1227,12 @@ public static partial class StorageHelper
 			{
 				if (lastTime is null)
 				{
+					// Storage dates have day precision. Check the first actual bar, too,
+					// including bars built from a recently started tick or Level1 stream.
+					if (context.PreserveRequestedStart && !context.HasData && subscription.From is { } start &&
+						message is CandleMessage candle && candle.OpenTime - start >= subscription.GetTimeFrame())
+						yield break;
+
 					yield return new SubscriptionResponseMessage { OriginalTransactionId = transactionId };
 					lastTime = message.ServerTime;
 				}

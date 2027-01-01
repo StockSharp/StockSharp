@@ -215,9 +215,17 @@ public class StorageMessageAdapterTests : BaseTestClass
 	};
 
 	[TestMethod]
-	[DataRow(true)]
-	[DataRow(false)]
-	public async Task ANewerLocalCandleDoesNotClipTheRequestedHistory(bool buildFromCachedTicks)
+	[DataRow(true, 1440)]
+	[DataRow(false, 1440)]
+	[DataRow(true, 60)]
+	[DataRow(false, 60)]
+	[DataRow(true, 5)]
+	[DataRow(false, 5)]
+	[DataRow(true, 1)]
+	[DataRow(false, 1)]
+	[DataRow(true, 0)]
+	[DataRow(false, 0)]
+	public async Task ANewerLocalCandleDoesNotClipTheRequestedHistory(bool buildFromCachedTicks, int missingMinutes)
 	{
 		var token = CancellationToken;
 		var (settings, processor, secId) = CreateRealEnv();
@@ -258,7 +266,7 @@ public class StorageMessageAdapterTests : BaseTestClass
 			return default;
 		};
 
-		var start = date.AddDays(-1);
+		var start = date.AddMinutes(-missingMinutes);
 		await adapter.SendInMessageAsync(new MarketDataMessage
 		{
 			IsSubscribe = true,
@@ -269,8 +277,13 @@ public class StorageMessageAdapterTests : BaseTestClass
 			From = start,
 		}, token);
 
-		inner.InMessages.OfType<MarketDataMessage>().Single().From.AssertEqual(start);
-		output.OfType<CandleMessage>().Any().AssertFalse();
+		var coversFirstCandle = date - start < timeFrame;
+		inner.InMessages.OfType<MarketDataMessage>().Single().From.AssertEqual(coversFirstCandle ? date : start);
+
+		if (coversFirstCandle)
+			output.OfType<CandleMessage>().Single().OpenTime.AssertEqual(date);
+		else
+			output.OfType<CandleMessage>().Any().AssertFalse();
 	}
 
 	// Storage covers the whole requested range: the caller gets the history plus
