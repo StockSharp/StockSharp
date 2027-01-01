@@ -1850,6 +1850,58 @@ public class CandleBuilderMessageAdapterTests : BaseTestClass
 
 	#region IsFinishedOnly Tests
 
+	/// <summary>One open minute can cross the same pair of averages in both directions before it closes.</summary>
+	[TestMethod]
+	[DataRow(true)]
+	[DataRow(false)]
+	public async Task MovingAveragesRespectFinishedOnlyWhenTheSameCandleChangesDirection(bool finishedOnly)
+	{
+		var minute = TimeSpan.FromMinutes(1);
+		var inner = new MockCandleAdapter(new IncrementalIdGenerator());
+		inner.AddSupportedTimeFrame(minute);
+		using var adapter = new CandleBuilderMessageAdapter(inner, CreateCandleBuilderProvider())
+		{
+			SendFinishedCandlesImmediatelly = true,
+		};
+
+		var fast = new SimpleMovingAverage { Length = 2 };
+		var slow = new SimpleMovingAverage { Length = 4 };
+		var start = new DateTime(2026, 12, 30, 12, 0, 0, DateTimeKind.Utc);
+		var signals = new List<int>();
+		adapter.NewOutMessageAsync += (message, _) =>
+		{
+			if (message is TimeFrameCandleMessage candle)
+			{
+				var difference = fast.Process(candle).ToDecimal() - slow.Process(candle).ToDecimal();
+
+				if (candle.OpenTime == start.AddMinutes(4))
+					signals.Add(Math.Sign(difference));
+			}
+
+			return default;
+		};
+
+		var id = CreateSecurityId();
+		await adapter.SendInMessageAsync(new MarketDataMessage
+		{
+			TransactionId = 1,
+			IsSubscribe = true,
+			SecurityId = id,
+			DataType2 = minute.TimeFrame(),
+			IsFinishedOnly = finishedOnly,
+		}, CancellationToken);
+
+		for (var i = 0; i < slow.Length; i++)
+			await inner.SimulateCandle(1, CreateTimeFrameCandle(id, start.AddMinutes(i), minute, 100, 100, 100, 100, 1), CancellationToken);
+
+		var open = start.AddMinutes(4);
+		await inner.SimulateCandle(1, CreateTimeFrameCandle(id, open, minute, 100, 104, 100, 104, 1, CandleStates.Active), CancellationToken);
+		await inner.SimulateCandle(1, CreateTimeFrameCandle(id, open, minute, 100, 104, 96, 96, 2, CandleStates.Active), CancellationToken);
+		await inner.SimulateCandle(1, CreateTimeFrameCandle(id, open, minute, 100, 104, 96, 104, 3), CancellationToken);
+
+		AreEqual(finishedOnly ? new[] { 1 } : new[] { 1, -1, 1 }, signals.ToArray());
+	}
+
 	[TestMethod]
 	public async Task Subscribe_IsFinishedOnly_ReceivesFinishedCandles()
 	{
