@@ -886,6 +886,30 @@ public class EntityCacheTests : BaseTestClass
 	}
 
 	[TestMethod]
+	public void LateFillsNotifyPriceObserversOncePerChangeAfterTheOrderIsDone()
+	{
+		var order = CreateOrder();
+		order.Type = OrderTypes.Market;
+		order.Price = 0m;
+		order.Volume = 2m;
+		order.State = OrderStates.Done;
+		order.Balance = 0m;
+		var observed = new List<decimal?>();
+		((System.ComponentModel.INotifyPropertyChanged)order).PropertyChanged += (_, e) =>
+		{
+			if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(Order.AveragePrice))
+				observed.Add(order.AveragePrice);
+		};
+
+		AddOwnTrade(order, 101, 100m, 1.5m);
+		AddOwnTrade(order, 102, 106m, 0.5m);
+		AddOwnTrade(order, 102, 106m, 0.5m);
+
+		AreEqual(101.5m, order.AveragePrice);
+		CollectionAssert.AreEqual(new decimal?[] { 100m, 101.5m }, observed, $"Average price notifications: {observed.Count}");
+	}
+
+	[TestMethod]
 	public void ZeroAverageDoesNotSuppressOrOverwriteTheAverageOfFills()
 	{
 		var order = CreateOrder();
