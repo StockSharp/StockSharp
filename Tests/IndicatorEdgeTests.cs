@@ -828,6 +828,23 @@ public class IndicatorEdgeTests : BaseTestClass
 		near(Process(atr, 4, 14m, 13m, 13.5m, true).GetValue<decimal>(), 59m / 27m, "ATR(3) after a narrow bar");
 	}
 
+	[TestMethod]
+	public void AdaptiveLaguerreFilterUsesPreviousStageValues()
+	{
+		// L0 = (1 - g) * price + g * L0[1], L(n) = -g * L(n-1) + L(n-1)[1] + g * L(n)[1],
+		// value = (L0 + 2 * L1 + 2 * L2 + L3) / 6. With g = 0.5 every step is exact.
+		var filter = new AdaptiveLaguerreFilter { Gamma = 0.5m };
+
+		// L = 48, -24, 12, -6.
+		Process(filter, 96m, 0, true).GetValue<decimal>().AssertEqual(3m);
+
+		// L = 24, 24, -30, 24.
+		Process(filter, 0m, 1, true).GetValue<decimal>().AssertEqual(6m);
+
+		// L = 12, 30, -6, -15.
+		Process(filter, 0m, 2, true).GetValue<decimal>().AssertEqual(7.5m);
+	}
+
 	private static decimal FirstSarValue((decimal high, decimal low)[] candles)
 	{
 		var sar = new ParabolicSar();

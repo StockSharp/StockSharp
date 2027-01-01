@@ -56,15 +56,10 @@ public class AdaptiveLaguerreFilter : BaseIndicator
 		var gamma = Gamma;
 		var gamma1 = 1 - gamma;
 
-		var l0 = _l0;
-		var l1 = _l1;
-		var l2 = _l2;
-		var l3 = _l3;
-
-		l0 = gamma1 * price + gamma * l0;
-		l1 = -gamma * l0 + l0 + gamma * l1;
-		l2 = -gamma * l1 + l1 + gamma * l2;
-		l3 = -gamma * l2 + l2 + gamma * l3;
+		var l0 = gamma1 * price + gamma * _l0;
+		var l1 = -gamma * l0 + _l0 + gamma * _l1;
+		var l2 = -gamma * l1 + _l1 + gamma * _l2;
+		var l3 = -gamma * l2 + _l2 + gamma * _l3;
 
 		var filteredValue = (l0 + 2 * l1 + 2 * l2 + l3) / 6;
 
