@@ -308,6 +308,7 @@
     <Project Path="../Connectors/Reya/Reya.csproj" />
     <Project Path="../Connectors/Rithmic/Rithmic.csproj" />
     <Project Path="../Connectors/Robinhood/Robinhood.csproj" />
+    <Project Path="../Connectors/RobinhoodCrypto/RobinhoodCrypto.csproj" />
     <Project Path="../Connectors/Rss/Rss.csproj" />
     <Project Path="../Connectors/Rupeezy/Rupeezy.csproj" />
     <Project Path="../Connectors/Saxo/Saxo.csproj" />
@@ -323,6 +324,7 @@
     <Project Path="../Connectors/StocksTrader/StocksTrader.csproj" />
     <Project Path="../Connectors/SunIo/SunIo.csproj" />
     <Project Path="../Connectors/Swissquote/Swissquote.csproj" />
+    <Project Path="../Connectors/SwissquoteFix/SwissquoteFix.csproj" />
     <Project Path="../Connectors/SynFutures/SynFutures.csproj" />
     <Project Path="../Connectors/Synthetix/Synthetix.csproj" />
     <Project Path="../Connectors/Talos/Talos.csproj" />
