@@ -264,11 +264,15 @@ public class OptimizerPauseTests : BaseTestClass
 		var start = Paths.HistoryBeginDate;
 		var stop = Paths.HistoryBeginDate.AddDays(14);
 
-		var optimizer = new GeneticOptimizer(secProvider, pfProvider, storageRegistry, Paths.FileSystem);
-		optimizer.EmulationSettings.BatchSize = 8;
+		const int batchSize = 8;
+		const int warmup = 2 * batchSize;
+		using var optimizer = new GeneticOptimizer(secProvider, pfProvider, storageRegistry, Paths.FileSystem);
+		optimizer.EmulationSettings.BatchSize = batchSize;
 		optimizer.AdapterCache = new();
-		optimizer.Settings.Population = 8;
-		optimizer.Settings.PopulationMax = 16;
+		// Repeated chromosomes share a replay. Leave enough distinct work in the seeded
+		// first generation to pause after two batches without relying on later mutations.
+		optimizer.Settings.PopulationMax = 4 * batchSize;
+		optimizer.Settings.Population = optimizer.Settings.PopulationMax;
 		optimizer.Settings.GenerationsMax = 50;
 		// Disable the fitness-stagnation termination: on this trivial SMA strategy the fitness plateaus
 		// after a couple of generations, so with it enabled the whole run finishes before we can pause
@@ -276,10 +280,16 @@ public class OptimizerPauseTests : BaseTestClass
 		optimizer.Settings.GenerationsStagnation = 0;
 
 		var completed = 0;
-		optimizer.SingleProgressChanged += (s, p, prog) => { if (prog == 100) Interlocked.Increment(ref completed); };
-
-		var baseStrategy = new PauseSma
+		var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		optimizer.SingleProgressChanged += (_, _, progress) =>
 		{
+			if (progress == 100 && Interlocked.Increment(ref completed) == warmup)
+				ready.SetResult();
+		};
+
+		using var baseStrategy = new PauseSma
+		{
+			RandomProvider = new SeededRandomProvider(42),
 			Volume = 1,
 			Security = security,
 			Portfolio = portfolio,
@@ -293,42 +303,41 @@ public class OptimizerPauseTests : BaseTestClass
 
 		using var cts = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken);
 
-		Exception runError = null;
-
 		var runTask = Task.Run(async () =>
 		{
 			try
 			{
 				await foreach (var _ in optimizer.RunAsync(start, stop, baseStrategy, geneticParams, s => s.PnL, cancellationToken: cts.Token)) { }
 			}
-			catch (OperationCanceledException) { }
-			catch (Exception ex) { runError = ex; }
+			catch (OperationCanceledException) when (cts.IsCancellationRequested) { }
 		}, CancellationToken);
 
-		for (var i = 0; i < 1200 && Volatile.Read(ref completed) < 16; i++)
-			await Task.Delay(50, CancellationToken);
+		try
+		{
+			await Task.WhenAny(ready.Task, runTask).WaitAsync(TimeSpan.FromSeconds(60), CancellationToken);
+			IsTrue(ready.Task.IsCompletedSuccessfully, $"genetic run ended after only {Volatile.Read(ref completed)} replays");
+			IsFalse(runTask.IsCompleted, "genetic run completed before pause");
 
-		IsNull(runError, $"genetic run failed: {runError?.Message}");
-		IsTrue(Volatile.Read(ref completed) >= 8, "genetic optimizer did not reach steady state before pause");
+			await optimizer.Pause();
+			var atPause = Volatile.Read(ref completed);
 
-		await optimizer.Pause();
-		var atPause = Volatile.Read(ref completed);
+			await Task.Delay(TimeSpan.FromSeconds(8), CancellationToken);
+			var afterPause = Volatile.Read(ref completed);
 
-		await Task.Delay(TimeSpan.FromSeconds(8), CancellationToken);
-		var afterPause = Volatile.Read(ref completed);
+			Console.WriteLine($"PAUSE-GA: completedAtPause={atPause} afterWait={afterPause} (+{afterPause - atPause}) runDone={runTask.IsCompleted}");
 
-		Console.WriteLine($"PAUSE-GA: completedAtPause={atPause} afterWait={afterPause} (+{afterPause - atPause}) runDone={runTask.IsCompleted}");
+			IsTrue(afterPause - atPause <= 3, $"paused genetic optimizer kept completing iterations: +{afterPause - atPause} after pause");
+			IsFalse(runTask.IsCompleted, "genetic run completed while paused");
 
-		IsTrue(afterPause - atPause <= 3, $"paused genetic optimizer kept completing iterations: +{afterPause - atPause} after pause");
-		IsFalse(runTask.IsCompleted, "genetic run completed while paused");
-
-		await optimizer.Resume();
-		await Helper.WaitUntilAsync(() => Volatile.Read(ref completed) > afterPause, TimeSpan.FromSeconds(25), CancellationToken,
-			"a resumed genetic optimizer completes more iterations");
-		IsTrue(Volatile.Read(ref completed) > afterPause, "resume did not continue the genetic optimization");
-
-		cts.Cancel();
-		await runTask;
-		optimizer.Dispose();
+			await optimizer.Resume();
+			await Helper.WaitUntilAsync(() => Volatile.Read(ref completed) > afterPause, TimeSpan.FromSeconds(25), CancellationToken,
+				"a resumed genetic optimizer completes more iterations");
+			IsTrue(Volatile.Read(ref completed) > afterPause, "resume did not continue the genetic optimization");
+		}
+		finally
+		{
+			cts.Cancel();
+			await runTask;
+		}
 	}
 }
