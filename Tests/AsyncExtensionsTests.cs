@@ -1065,6 +1065,48 @@ public class AsyncExtensionsTests : BaseTestClass
 		IsFalse(adapter.UnsubscribeTokenCanBeCanceled);
 	}
 
+	[TestMethod]
+	[Timeout(8000, CooperativeCancellation = true)]
+	public async Task DisposingAfterCancellationDoesNotCloseTheTransportDuringASlowUnsubscribe()
+	{
+		var write = AsyncHelper.CreateTaskCompletionSource<bool>();
+		using var adapter = new ControlledTestAdapter { UnsubscribeWrite = write.Task };
+		using var stop = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken);
+		var request = new MarketDataMessage
+		{
+			DataType2 = DataType.Level1,
+			SecurityId = new SecurityId { SecurityCode = "TEST", BoardCode = BoardCodes.Test },
+		};
+		var stream = adapter.SubscribeAsync<Level1ChangeMessage>(request).GetAsyncEnumerator(stop.Token);
+		var first = stream.MoveNextAsync();
+		await adapter.WaitForSubscriptionStarted(CancellationToken);
+		await adapter.SendLevel1Data(request.TransactionId, CancellationToken);
+		IsTrue(await first);
+		await stop.CancelAsync();
+
+		var cleanup = stream.DisposeAsync().AsTask();
+		try
+		{
+			AreEqual(request.TransactionId, await adapter.WaitForUnsubscription(CancellationToken));
+			// Keep the write in flight past the one-second response deadline. There is no
+			// response to wait for until the transport can finish sending the request.
+			await Task.WhenAny(cleanup, Task.Delay(TimeSpan.FromSeconds(2), CancellationToken));
+			if (cleanup.IsCompleted)
+			{
+				await cleanup;
+				adapter.Dispose();
+			}
+
+			IsFalse(adapter.IsDisposed && !write.Task.IsCompleted,
+				"The caller regained ownership and closed the transport while the unsubscribe was still writing.");
+		}
+		finally
+		{
+			write.TrySetException(new ObjectDisposedException("NetworkStream"));
+			await cleanup;
+		}
+	}
+
 	/// <summary>
 	/// Test that generic SubscribeAsync completes on cancellation without hanging.
 	/// </summary>

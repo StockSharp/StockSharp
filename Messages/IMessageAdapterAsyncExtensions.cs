@@ -248,24 +248,18 @@ public static class IMessageAdapterAsyncExtensions
 
 	private static async ValueTask SendUnsubscribeAsync(IMessageAdapter adapter, ISubscriptionMessage unsub, Task response)
 	{
-		// Disposal can close the transport as soon as the caller gets control back. Bound
-		// the wait, while allowing a slow adapter to finish the write even after timeout.
-		using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
-		Task send = null;
+		// The caller may dispose the transport as soon as cleanup returns. The write owns
+		// it until completion. Only waiting for a peer acknowledgement has a deadline.
 		try
 		{
-			send = adapter.SendInMessageAsync((Message)unsub, CancellationToken.None).AsTask();
-			await send.WithCancellation(timeout.Token);
+			await adapter.SendInMessageAsync((Message)unsub, CancellationToken.None).NoWait();
 			if (response != null)
-				await response.WithCancellation(timeout.Token);
+				await response.WaitAsync(TimeSpan.FromSeconds(1)).NoWait();
 		}
-		catch (OperationCanceledException) when (timeout.IsCancellationRequested && send != null)
+		catch (Exception error)
 		{
-			ObserveFault(send);
-		}
-		catch
-		{
-			// A failed cleanup on a disconnected transport must preserve the caller's cancellation.
+			// Preserve the original cancellation while making transport failures observable.
+			adapter.AddWarningLog("Unsubscribe {0}: {1}", unsub.OriginalTransactionId, error.Message);
 		}
 	}
 
@@ -375,7 +369,7 @@ public static class IMessageAdapterAsyncExtensions
 				}
 
 				// The public operation has already completed and detached OnOut, therefore
-				// only bound the transport send; do not wait for an acknowledgement here.
+				// finish the transport send without waiting for an acknowledgement here.
 				await SendUnsubscribeAsync(adapter, unsub, null);
 			}
 
