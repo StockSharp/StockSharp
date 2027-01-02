@@ -369,6 +369,18 @@ public class RemoteStorageClient : Disposable
 		}, cancellationToken);
 	}
 
+	internal async ValueTask DisconnectAsync(CancellationToken cancellationToken)
+	{
+		using (await _connectLock.LockAsync(cancellationToken))
+		{
+			if (!_isConnected)
+				return;
+
+			await _adapter.DisconnectAsync(cancellationToken);
+			_isConnected = false;
+		}
+	}
+
 	private async ValueTask EnsureConnectedAsync(CancellationToken cancellationToken)
 	{
 		if (_isConnected)

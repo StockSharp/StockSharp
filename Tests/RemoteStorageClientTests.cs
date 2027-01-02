@@ -1658,6 +1658,129 @@ public class RemoteStorageClientTests : BaseTestClass
 
 	#endregion
 
+	[TestMethod]
+	[Timeout(15000, CooperativeCancellation = true)]
+	public async Task Drive_ReconfiguringAnOpenDriveChangesTheSessionAndDropsCachedDates()
+	{
+		var adapter = new MockRemoteAdapter(new IncrementalIdGenerator());
+		var id = new SecurityId { SecurityCode = "AAPL", BoardCode = "NASDAQ" };
+		ServeDatesFromFileCommands(adapter, new DateTime(2024, 1, 15));
+
+		using var drive = CreateDrive(adapter);
+		drive.Credentials.Email = "catalog";
+		var storage = drive.GetStorageDrive(id, DataType.Ticks, StorageFormats.Binary);
+		AreEqual("2024-01-15", Days(await storage.GetDatesAsync().ToArrayAsync(CancellationToken)));
+		AreEqual("catalog", adapter.Login);
+
+		using var edited = CreateDrive();
+		edited.Credentials.Email = "reader";
+		edited.TargetCompId = "History";
+		await drive.ApplyAsync(edited, CancellationToken);
+		ServeDatesFromFileCommands(adapter, new DateTime(2024, 1, 17));
+		var dates = await storage.GetDatesAsync().ToArrayAsync(CancellationToken);
+
+		AreEqual("reader", adapter.Login);
+		AreEqual("reader", adapter.SenderCompId);
+		AreEqual("History", adapter.TargetCompId);
+		AreEqual("2024-01-17", Days(dates));
+		AreEqual(2, adapter.SentMessages.Count(m => m.Type == MessageTypes.Connect));
+		IsFalse(adapter.IsDisposed);
+	}
+
+	[TestMethod]
+	[Timeout(15000, CooperativeCancellation = true)]
+	public async Task Drive_DirectlyEditingCredentialsInvalidatesDatesBeforeTheNextRead()
+	{
+		var adapter = new MockRemoteAdapter(new IncrementalIdGenerator());
+		using var drive = CreateDrive(adapter);
+		var id = new SecurityId { SecurityCode = "AAPL", BoardCode = "NASDAQ" };
+		var storage = drive.GetStorageDrive(id, DataType.Ticks, StorageFormats.Binary);
+		drive.Credentials.Email = "catalog";
+		ServeDatesFromFileCommands(adapter, new DateTime(2024, 1, 15));
+		AreEqual("2024-01-15", Days(await storage.GetDatesAsync().ToArrayAsync(CancellationToken)));
+
+		drive.Credentials.Email = "reader";
+		drive.TargetCompId = "History";
+		ServeDatesFromFileCommands(adapter, new DateTime(2024, 1, 19));
+		AreEqual("2024-01-19", Days(await storage.GetDatesAsync().ToArrayAsync(CancellationToken)));
+		AreEqual("reader", adapter.Login);
+		AreEqual("History", adapter.TargetCompId);
+		AreEqual(2, adapter.SentMessages.Count(m => m.Type == MessageTypes.Connect));
+
+		await drive.VerifyAsync(CancellationToken);
+		ServeDatesFromFileCommands(adapter, new DateTime(2024, 1, 20));
+		AreEqual("2024-01-20", Days(await storage.GetDatesAsync().ToArrayAsync(CancellationToken)));
+	}
+
+	[TestMethod]
+	[Timeout(15000, CooperativeCancellation = true)]
+	public async Task Drive_VerificationAfterChangingTheAccountUsesTheNewIdentity()
+	{
+		var adapter = new MockRemoteAdapter(new IncrementalIdGenerator());
+		using var drive = CreateDrive(adapter);
+		drive.Credentials.Email = "catalog";
+		await drive.VerifyAsync(CancellationToken);
+		AreEqual("catalog", adapter.Login);
+
+		// Verification disconnected. A new verification must check the credentials now displayed.
+		drive.Credentials.Email = "reader";
+		await drive.VerifyAsync(CancellationToken);
+		AreEqual(2, adapter.SentMessages.Count(m => m.Type == MessageTypes.Connect));
+		AreEqual("reader", adapter.Login);
+		AreEqual("reader", adapter.SenderCompId);
+	}
+
+	[TestMethod]
+	[Timeout(15000, CooperativeCancellation = true)]
+	public async Task Drive_CancellingReconfigurationAtDisconnectAllowsReadingAgain()
+	{
+		var adapter = new MockRemoteAdapter(new IncrementalIdGenerator());
+		using var drive = CreateDrive(adapter);
+		var id = new SecurityId { SecurityCode = "AAPL", BoardCode = "NASDAQ" };
+		var storage = drive.GetStorageDrive(id, DataType.Ticks, StorageFormats.Binary);
+		ServeDatesFromFileCommands(adapter, new DateTime(2024, 1, 15));
+		AreEqual("2024-01-15", Days(await storage.GetDatesAsync().ToArrayAsync(CancellationToken)));
+
+		using var edited = CreateDrive();
+		edited.Credentials.Email = "reader";
+		using var stop = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken);
+		ValueTask CancelAtDisconnect(Message message, CancellationToken token)
+		{
+			if (message is DisconnectMessage)
+				stop.Cancel();
+			return default;
+		}
+
+		adapter.NewOutMessageAsync += CancelAtDisconnect;
+		try
+		{
+			await drive.ApplyAsync(edited, stop.Token);
+		}
+		catch (OperationCanceledException) when (stop.IsCancellationRequested)
+		{
+			// A cancellation can win before the new profile is applied.
+		}
+		finally
+		{
+			adapter.NewOutMessageAsync -= CancelAtDisconnect;
+		}
+
+		IsTrue(stop.IsCancellationRequested);
+		await storage.ClearDatesCacheAsync(CancellationToken);
+		ServeDatesFromFileCommands(adapter, new DateTime(2024, 1, 17));
+		using var read = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken);
+		read.CancelAfter(TimeSpan.FromSeconds(3));
+		try
+		{
+			AreEqual("2024-01-17", Days(await storage.GetDatesAsync().ToArrayAsync(read.Token)));
+		}
+		catch (OperationCanceledException) when (!CancellationToken.IsCancellationRequested && read.IsCancellationRequested)
+		{
+			Fail($"Reading dates stalled after cancellation. Messages: {string.Join(", ", adapter.SentMessages.Select(m => m.Type))}.");
+		}
+		AreEqual(2, adapter.SentMessages.Count(m => m.Type == MessageTypes.Connect));
+	}
+
 	#region RemoteMarketDataDrive Dispose Tests
 
 	[TestMethod]
